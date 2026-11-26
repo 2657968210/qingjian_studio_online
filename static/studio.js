@@ -2250,6 +2250,14 @@ async function boot() {
       if (b) { b.hidden = false; b.style.display = ""; }
     }
   } catch (e) {}
+  // 2026-11-26 预览模式：未登录（data-auth="out"）只加载只读模板/格式用于预览，
+  // 不建项目会话、上传、渲染。所有编辑动作由 authcheck.js 的门禁拦截。
+  var previewOnly = document.documentElement.getAttribute("data-auth") === "out";
+  if (previewOnly) {
+    await loadTemplates();
+    renderRatios();
+    return;
+  }
   try { await openSession(); } catch (e) { toast("Could not start a session: " + e.message, 6000); return; }
   renderPhotos();
   updateGenBtn();
@@ -2259,4 +2267,10 @@ async function boot() {
 
 boot();
 
-window.__studio = { ST, RATIOS, goStep, addFiles, generate, gotoStep2, gotoStep3, startOver, openTplPreview, ratioApi };
+window.__studio = { ST, RATIOS, goStep, addFiles, generate, gotoStep2, gotoStep3, startOver, openTplPreview, ratioApi,
+  // 2026-11-26 预览模式：authcheck 探测到已登录时补建会话（幂等）
+  ensureSession: function () {
+    if (ST.project) return Promise.resolve(true);
+    return openSession().then(function () { renderPhotos(); updateGenBtn(); return true; });
+  }
+};
