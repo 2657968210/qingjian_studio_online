@@ -86,6 +86,15 @@
       "mood": "婚礼·温暖时尚",
       "light": false,
       "duration": 35.0
+    },
+    "leberch_green_fields_wedding": {
+      "file": "user_leberch_green_fields_wedding.mp3",
+      "license": "User upload",
+      "credit": "Green Fields (Wedding) - Leberch (用户提供；商用发布前请自行确认版权授权与署名要求)",
+      "mood": "婚礼·抒情",
+      "light": false,
+      "duration": 188.0,
+      "template_default": "hybrid_ai"
     }
   }
 }
