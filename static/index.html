@@ -257,6 +257,37 @@
             <label class="field"><span>Opening title &middot; italic serif, shown for 1 second &mdash; leave blank for the default</span>
               <input id="bwText" type="text" maxlength="60" placeholder="details ...incoming"></label>
           </div>
+          <div id="capFieldsBa" hidden>
+            <div style="display:flex;gap:12px;flex-wrap:wrap">
+              <label class="field" style="flex:1 1 200px"><span>First title &middot; shown on the mock-up photo &mdash; leave blank for the default</span>
+                <input id="baTitle" type="text" maxlength="40" placeholder="Mock Up"></label>
+              <label class="field" style="flex:1 1 200px"><span>Label &middot; shown on every following photo &mdash; leave blank for the default</span>
+                <input id="baLabel" type="text" maxlength="40" placeholder="Finished Invitation"></label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Block 1b · Colour swatches（Moodboard Showcase 专用，2026-11-25） -->
+      <div class="subcard" id="subMbColors" hidden>
+        <div class="subcard-head">
+          <span class="subcard-no">1</span>
+          <div class="subcard-titles">
+            <div class="subcard-title">Colour swatches</div>
+            <div class="subcard-sub">Four dots sit on the corner of your hero card &mdash; tap to fine-tune any shade.</div>
+          </div>
+        </div>
+        <div class="subcard-body">
+          <div id="mbSwatches" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:12px;align-items:center"></div>
+          <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="mbPaletteText" type="text" placeholder="Type a palette, e.g. Navy Blue &amp; Gold" maxlength="80"
+                   style="flex:1 1 200px;min-width:180px;padding:9px 12px;border:1px solid #ddd;border-radius:10px;font-size:13px;outline:none" />
+            <button class="btn btn-quiet" id="mbApplyText" type="button" style="margin:0">Apply</button>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-quiet" id="mbRedetect" type="button" style="margin:0">Detect colours again</button>
+            <span class="hint" style="margin:0">Read from your photos &mdash; pick shades that match your stationery.</span>
+          </div>
         </div>
       </div>
 

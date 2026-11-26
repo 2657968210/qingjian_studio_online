@@ -86,6 +86,10 @@ function isCollageTpl() {
 function isBwRevealTpl() {
   return !!(ST.template && ST.template.pipeline === "bw_reveal");
 }
+/* Moodboard Showcase: 5-20 photos — hero card + 4-tile grid + colour dots + rotation. */
+function isMoodboardTpl() {
+  return !!(ST.template && ST.template.pipeline === "moodboard_showcase");
+}
 
 /* ---------------- tiny helpers ---------------- */
 
@@ -277,7 +281,12 @@ function renderGrid() {
     return (
       '<article class="tpl-card' + (sel ? " sel" : "") + '" data-id="' + esc(t.id) + '">' +
         '<div class="tpl-thumb" data-act="preview" data-id="' + esc(t.id) + '">' +
-          '<video src="' + esc(t.cover) + '"' + (t.poster ? ' poster="' + esc(t.poster) + '"' : '') + ' muted loop playsinline preload="metadata"></video>' +
+          // 2026-11-23 修复：卡片默认只渲染海报 <img>（秒开、不发黑）。
+          // 之前这里直接渲染 <video src=cover preload=metadata>，14 张卡片首屏同时
+          // 拉取封面视频，把浏览器每域名 ~6 个的并发连接池占满，排在后面的模板
+          // （含 hybrid_ai）永远拿不到连接 → 封面一直转圈「加载视频缓存」。
+          // 视频改为悬停时由 lazyPlayThumb() 按需创建，与 CSS .tpl-thumb img 配套。
+          '<img src="' + esc(t.poster || t.cover) + '" alt="" loading="lazy">' +
           '<button class="tpl-play" data-act="preview" data-id="' + esc(t.id) + '" type="button" aria-label="Preview">▷</button>' +
           (sel ? '<span class="tpl-check">✓ Selected</span>' : "") +
         '</div>' +
@@ -617,7 +626,10 @@ function updateGenBtn() {
   const decor = isDecorTpl();
   const collage = isCollageTpl();
   const bw = isBwRevealTpl();
+  const mood = isMoodboardTpl();
+  const ba = ST.template && ST.template.pipeline === "before_after";
   const zp = ST.template && ST.template.pipeline === "zoom_punch";
+  const hybrid = ST.template && ST.template.pipeline === "hybrid_ai";
   const n = ST.photos.length;
   // Per-template minimums must match the server endpoints:
   //   multi-suite (Collection)  → 2  (server.py /api/multi-suite: len(srcs) < 2)
@@ -631,7 +643,8 @@ function updateGenBtn() {
   //   collage-palette (Wedding Look) → 3  (server.py /api/collage-palette: len(srcs) < 3, no cap)
   //   bw_reveal (B&W->Color Reveal) → 10  (server.py /api/bw-reveal: len(srcs) < 10, no cap)
   //   zoom_punch (Dynamic Collection Showcase) → 3 (server.py /api/zoom-punch: len(srcs) < 3, cap 99)
-  const min = zp ? 3 : multi ? 2 : scroll ? 6 : four ? 4 : fastcut ? 10 : cin ? 6 : three ? 5 : top5 ? 3 : car ? 2 : decor ? 3 : collage ? 3 : bw ? 10 : 1;
+  //   moodboard (Moodboard Showcase) → 5  (server.py /api/moodboard-showcase: len(srcs) < 5, cap 20)
+  const min = hybrid ? 2 : zp ? 3 : multi ? 2 : scroll ? 6 : four ? 4 : fastcut ? 10 : cin ? 6 : three ? 5 : top5 ? 3 : car ? 2 : decor ? 3 : collage ? 3 : bw ? 10 : mood ? 5 : 1;
   const recog = recogPending();
   $("#btnToStep3").disabled = n === 0 || ST.busy || n < min || recog;
   let eta = "";
@@ -648,6 +661,8 @@ function updateGenBtn() {
     if (car && n < 2) eta += " \u00B7 add one more photo to continue";
     if (collage && n < 3) eta += " \u00B7 add at least 3 photos to continue";
     if (bw && n < 10) eta += " \u00B7 add at least 10 photos to continue";
+    if (mood && n < 5) eta += " \u00B7 add at least 5 photos to continue (1 hero card + 4 grid tiles)";
+    if (mood && n >= 5) eta += " \u00B7 about " + fmt1(8.7 + Math.min(n, 8) * 1.5 + 1.5) + " seconds";
     if (zp && n < 3) eta += " \u00B7 add at least 3 photos to continue";
     if (recog) eta += " \u00B7 recognizing design names\u2026";
     if ((multi || four) && n >= 8) eta += " \u00B7 maximum reached";
@@ -989,7 +1004,7 @@ function renderStep4() {
   // 字体字号按模版设计 → 隐藏客户字体选择与预览；无文字模版才可选字体。
   const NATIVE_FONT_TPL = ["multi_suite", "four_grid", "collage_palette",
                            "fast_cut", "top5", "carousel", "bw_reveal",
-                           "zoom_punch"];
+                           "zoom_punch", "before_after"];
   const nativeFont = NATIVE_FONT_TPL.indexOf(pipe) >= 0;
   // 2026-11-11 用户②：Wedding Signage & Decor(decor_show) 字体入口对齐 Beat-Synced——
   // 显示字体下拉（默认斜体 CG），让客户可选 serif/light/script；不再隐藏。
@@ -1013,6 +1028,9 @@ function renderStep4() {
   const flook = $("#capFieldsLook"); if (flook) flook.hidden = pipe !== "collage_palette";
   // 2026-11-05：Color Palette 色板编辑器——进入 step4 时按当前照片刷新
   if (pipe === "collage_palette") refreshPalettePanel(false);
+  // 2026-11-25：Moodboard 色块编辑器（卡角四个圆点可改色）
+  const fmb = $("#subMbColors"); if (fmb) fmb.hidden = pipe !== "moodboard_showcase";
+  if (pipe === "moodboard_showcase") refreshMoodboardPalette(false);
   const fl = $("#capFieldsLine"); if (fl) fl.hidden = !(pipe === "card_pan" || pipe === "scroll_gallery");
   const ff = $("#capFieldsFast"); if (ff) ff.hidden = pipe !== "fast_cut";
   // Dynamic Collection Showcase: collection title field (dark serif on white bars design)
@@ -1020,13 +1038,16 @@ function renderStep4() {
   const fc2 = $("#capFieldsCin"); if (fc2) fc2.hidden = !cin;
   const ft = $("#capFieldsThree"); if (ft) ft.hidden = !three;
   const fb = $("#capFieldsBw"); if (fb) fb.hidden = pipe !== "bw_reveal";
+  const fba = $("#capFieldsBa"); if (fba) fba.hidden = pipe !== "before_after";
   // Wedding Signage & Decor (decor_show): the only no-text template whose
   // dedicated caption field block was never unhidden — surface decorCap.
   const fd = $("#capFieldsDecor"); if (fd) fd.hidden = pipe !== "decor_show";
   // 2026-11-11 用户③：Wedding Color Inspiration(scroll_gallery) 与 Three-Panel
   // Showcase(three_screen) 不要文字选项 → 直接隐藏整个 On-Screen Text 子卡
   // （开关 + 字体下拉 + 文案输入框一并隐藏），与其它模版切换时再按各自规则显示。
-  const noText = pipe === "scroll_gallery" || pipe === "three_screen";
+  // 2026-11-25：Moodboard 画面全程无文字，同款处理（它的 step4 换成了色块编辑卡）。
+  const noText = pipe === "scroll_gallery" || pipe === "three_screen" ||
+                 pipe === "moodboard_showcase";
   const sc0 = $("#subCaptions"); if (sc0) sc0.hidden = noText;
   // top5/carousel 的文字（标题/名次/SKU）在 step2 每图下编辑，step4 没有
   // 对应输入框 → 开关打开也不显示空的 capFields。
@@ -1082,6 +1103,7 @@ const CAP_DEFAULTS = {
   collage_palette: { title: "Weddings 2027" },
   bw_reveal:       { line: "details ...incoming" },
   zoom_punch:      { line: "2027 New Collection \u00B7 Laser cut invites" },
+  before_after:    { title: "Mock Up", line: "Finished Invitation" },
 };
 /* 每个模版的文案输入框 id（与 index.html capFields* 一一对应） */
 const CAP_INPUTS = {
@@ -1096,6 +1118,7 @@ const CAP_INPUTS = {
   decor_show:      { line: "decorCap" },
   bw_reveal:       { line: "bwText" },
   zoom_punch:      { line: "zpText" },
+  before_after:    { title: "baTitle", line: "baLabel" },
 };
 function _capPut(id, val) {
   const el = $("#" + id);
@@ -1173,6 +1196,77 @@ function renderSwatchRows() {
     pick.addEventListener("input", () => { c.hex = pick.value; });
     box.appendChild(pick);
   });
+}
+
+/* ============================================================================
+   Moodboard Showcase · 色块编辑器（2026-11-25 客户）
+   四个色点压在居中主卡左上角，颜色来自上传图识别。进入 step4 时调
+   /api/moodboard-palette（与渲染同口径）拿色值，客户可逐个改色；
+   渲染时随 palette_edit 提交，服务端直接覆盖识别结果。
+   ========================================================================== */
+async function refreshMoodboardPalette(force, paletteText) {
+  if (!isMoodboardTpl()) return;
+  if (!ST.photos.length) { ST.mbCols = null; renderMbSwatches(); return; }
+  // 未显式传 text 时沿用输入框内容（重进第四步不丢客户输入的色板）；
+  // 传 null 表示强制走照片识别（"Detect colours again" 用）。
+  let text = paletteText;
+  if (text === undefined) {
+    const inp = $("#mbPaletteText");
+    text = inp ? inp.value.trim() : "";
+  }
+  if (text === null) text = "";
+  const key = "mb|" + ST.photos.map((p) => p.path).join(",") + "|" + text;
+  if (!force && key === (refreshMoodboardPalette._key || "")) return;
+  refreshMoodboardPalette._key = key;
+  try {
+    const j = await api("/api/moodboard-palette", {
+      project: ST.project && ST.project.id,
+      srcs: ST.photos.map((p) => p.path),
+      text: text,
+    });
+    ST.mbCols = (j.colors || []).map((c) => ({
+      name: c.name || "", hex: c.hex || "#CCCCCC",
+    }));
+    renderMbSwatches();
+    return j.source === "text";
+  } catch (e) { /* 预览失败静默：渲染时仍会自动识别 */ }
+}
+
+function renderMbSwatches() {
+  const box = $("#mbSwatches");
+  if (!box) return;
+  box.innerHTML = "";
+  box.style.cssText = "display:flex;flex-direction:row;flex-wrap:wrap;gap:10px;align-items:center";
+  (ST.mbCols || []).forEach((c) => {
+    const wrap = document.createElement("label");
+    wrap.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px";
+    const pick = document.createElement("input");
+    pick.type = "color";
+    pick.value = /^#[0-9a-fA-F]{6}$/.test(c.hex) ? c.hex : "#CCCCCC";
+    pick.style.cssText = "width:52px;height:42px;padding:2px;border:1px solid #ddd;border-radius:999px;background:#fff;cursor:pointer";
+    pick.addEventListener("input", () => { c.hex = pick.value; nm.textContent = pick.value.toUpperCase(); });
+    const nm = document.createElement("span");
+    nm.className = "hint";
+    nm.style.cssText = "margin:0;font-size:10px;letter-spacing:.04em";
+    nm.textContent = (pick.value || "").toUpperCase();
+    wrap.appendChild(pick);
+    wrap.appendChild(nm);
+    box.appendChild(wrap);
+  });
+}
+
+/* 文字 → 色块（2026-11-25 客户口径，服务端 palette_from_text 同库同口径）。
+   命中：整组替换色块（客户仍可逐圆微调）；未命中：提示并不改动。 */
+async function _mbApplyPaletteText() {
+  const inp = $("#mbPaletteText");
+  const txt = inp ? inp.value.trim() : "";
+  if (!txt) return;
+  const hit = await refreshMoodboardPalette(true, txt);
+  if (hit) {
+    show("Palette applied from \u201C" + txt + "\u201D \u2014 tap any dot to fine-tune before rendering.");
+  } else {
+    show("Couldn't match a colour from \u201C" + txt + "\u201D \u2014 try words like Navy Blue, Gold, Blush, Sage.");
+  }
 }
 
 /* 字体样式实时预览：客户输入的文字 × 所选字体（白字、深底，
@@ -1667,6 +1761,32 @@ async function generate() {
       setRender(2, "Building your wedding look collage in " + ST.ratio + "…");
       applyBgm(body);
       ({ job } = await api("/api/collage-palette", body));
+    } else if (t.pipeline === "moodboard_showcase") {
+      // Moodboard Showcase: 5-20 photos -> hero card (photo 1) + 4-tile grid
+      // (photos 2-5) + auto colour dots from the photos + optional auto-cutout
+      // sticker; then EVERY remaining photo plays full-screen one by one.
+      // 2026-11-26：原 slice(0, 8) 会把第 9 张起的图直接丢掉（客户反馈
+      // 「有的图片没有」），改为跟随服务端上限 20。
+      const body = {
+        project: ST.project.id,
+        srcs: srcs.slice(0, 20),
+        sticker: "auto",
+        ratio: ratioApi(ST.ratio),
+        fps: 30,
+      };
+      // 2026-11-25 客户：第四步可改色块颜色（与 Color Palette 模版同款交互）
+      if (ST.mbCols && ST.mbCols.length) {
+        body.palette_edit = {
+          colors: ST.mbCols.map((c) => ({ name: c.name || "", hex: c.hex || "" })),
+        };
+      }
+      // 2026-11-26：step4 的口播开关此前只传给 collage_palette / three_screen
+      // 等模版，Moodboard 分支漏传 → 勾选了也没声音。与其余模版同口径补上。
+      const vo = voPayload();
+      if (vo) body.voiceover = vo;
+      setRender(2, "Building your moodboard showcase in " + ST.ratio + "…");
+      applyBgm(body);
+      ({ job } = await api("/api/moodboard-showcase", body));
     } else if (t.pipeline === "bw_reveal") {
       // B&W → Color Reveal: 10+ photos -> each opens B&W then reveals in colour
       // with a continuous camera move; optional opening title (Add Captions toggle)
@@ -1688,6 +1808,45 @@ async function generate() {
       setRender(2, "Building your B&W → Color reveal in " + ST.ratio + "…");
       applyBgm(body);   // server keeps its fixed card-point BGM (bw_reveal_bgm.mp3)
       ({ job } = await api("/api/bw-reveal", body));
+    } else if (t.pipeline === "before_after") {
+      // Mock Up / Finished Invitation: first photo = design mock-up (labelled
+      // "Mock Up"), every following photo is a finished shot (labelled
+      // "Finished Invitation"). Slow split-wipe reveal between photo 1 and 2
+      // highlights the before/after contrast; all other transitions differ.
+      const body = {
+        project: ST.project.id,
+        srcs: srcs,
+        ratio: ratioApi(ST.ratio),
+        fps: 30,
+      };
+      if (capOn()) {
+        body.show_text = true;
+        body.title = (($("#baTitle") && $("#baTitle").value.trim()) || "");
+        body.label = (($("#baLabel") && $("#baLabel").value.trim()) || "");
+      } else {
+        body.show_text = false;
+      }
+      const vo = voPayload();
+      if (vo) body.voiceover = vo;
+      setRender(2, "Building your Before & After reveal in " + ST.ratio + "…");
+      applyBgm(body);   // server falls back to its fixed before_after_bgm.mp3
+      ({ job } = await api("/api/before-after", body));
+    } else if (t.pipeline === "hybrid_ai") {
+      // Smart Hybrid Motion: per-photo safe camera-move selection, AI video only
+      // where depth is safe, total length kept under 30s.
+      const body = {
+        project: ST.project.id,
+        srcs: srcs,
+        ratio: ratioApi(ST.ratio),
+        fps: 30,
+        ai_count: 2,
+        total_secs: 30,
+      };
+      const vo = voPayload();
+      if (vo) body.voiceover = vo;
+      setRender(2, "Choosing the safest camera move for each photo, then creating your video in " + ST.ratio + "…");
+      applyBgm(body);
+      ({ job } = await api("/api/hybrid-ai", body));
     } else {
       const body = { project: ST.project.id, ratio: ST.ratio, moves: t.seq || [] };
       if (srcs.length >= 2) body.sources = srcs;
@@ -1900,6 +2059,23 @@ function bind() {
     const v = sub && sub.value.trim();
     show(v ? "Detected \u201C" + v + "\u201D from your photos \u2014 edit it if you like."
            : "Couldn't read a palette name \u2014 type your own in the Subtitle field.");
+  });
+  // 2026-11-25 · Moodboard：一键按当前照片重新识别色块
+  const mbRe = $("#mbRedetect");
+  if (mbRe) mbRe.addEventListener("click", async () => {
+    const inp = $("#mbPaletteText");
+    if (inp) inp.value = "";                 // 重新识别 = 放弃文字色板
+    await refreshMoodboardPalette(true, null);
+    show("Swatches re-read from your photos \u2014 fine-tune any shade before rendering.");
+  });
+  // 2026-11-25 客户口径：文字输入匹配合适的色块（同 Color Palette Showcase
+  // 的 Subtitle 驱动）——"Navy Blue & Gold" 命中色名 → 色块整组替换；
+  // 一个色名都认不出 → 提示不改（渲染仍用照片识别，不强行套用）。
+  const mbApply = $("#mbApplyText");
+  if (mbApply) mbApply.addEventListener("click", _mbApplyPaletteText);
+  const mbInp = $("#mbPaletteText");
+  if (mbInp) mbInp.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); _mbApplyPaletteText(); }
   });
   // 2026-11-05 · Subtitle 文字驱动色块：输入如 "Navy Blue & Gold" →
   // 防抖后调 /api/palette-preview（subtitle 参数）刷新下方色块（仍可手改）

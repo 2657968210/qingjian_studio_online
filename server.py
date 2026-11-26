@@ -1431,13 +1431,15 @@ class Handler(SimpleHTTPRequestHandler):
         return getattr(self, "_auth_method", None) == "admin"
 
     def _owner_ok(self, pid):
-        """浏览器客户端只能访问自己 sid 下的项目；admin 放行。"""
+        """浏览器客户端只能访问自己 sid 下的项目；共享项目（shared=true）放行；admin 放行。"""
         if self._is_admin():
             return True
         try:
             proj = load_project(pid)
         except Exception:
             return False
+        if proj.get("shared"):
+            return True
         return (proj.get("owner_sid") or None) == (self._sid or None)
 
     def _owns_path(self, path):
@@ -1622,8 +1624,9 @@ class Handler(SimpleHTTPRequestHandler):
                             proj = load_project(d)
                         except Exception:
                             continue
-                        # 浏览器客户端只看自己 sid 下的项目；admin 看全量（管理用）
-                        if not self._is_admin() and (proj.get("owner_sid") or None) != (self._sid or None):
+                        # 浏览器客户端只看自己 sid 下的项目（共享项目 shared=true 例外）；admin 看全量（管理用）
+                        if not self._is_admin() and not proj.get("shared") \
+                                and (proj.get("owner_sid") or None) != (self._sid or None):
                             continue
                         items.append(proj)
                 items.sort(key=lambda x: x.get("created", 0), reverse=True)
@@ -2427,7 +2430,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if len(_srcs_in) > 1 and not regions and plan_name != "0W5A0561":
                         # ---- 多图（2026-11-04 起：2.5D 运镜，零 AI）——每张 ~8s
                         # （3 个不重复运镜），相邻图首家族不重样，硬切衔接（与
-                        # 2.5D 参考片一致）。最多 8 张。引擎复用 Decor Showcase 的
+                        # 2.5D 参考片一致）。最多 20 张。引擎复用 Decor Showcase 的
                         # core.decor_cam（本地深度视差 + cv2.remap），不调火山识图。
                         from core import card_pan_25d as _c25
 
@@ -3136,6 +3139,211 @@ class Handler(SimpleHTTPRequestHandler):
                 run_job(jid, work, branding=branding)
                 return self.send_json({"job": jid})
 
+            if p == "/api/moodboard-palette":
+                """Moodboard 色块预览（2026-11-25：第四步允许客户改色块颜色）。
+
+                返回与渲染**完全同口径**的色块，供前端 step4 的色块编辑器
+                展示；客户改完随 palette_edit 提交，/api/moodboard-showcase
+                渲染时覆盖识别结果。
+                入参: srcs(必填) / project(可选) / text(可选——2026-11-25
+                客户口径「文字输入匹配合适的色块」，写法同 Color Palette
+                Showcase："Navy Blue & Gold"、"Blush Pink / Cream"。
+                命中色名则直接返回文字色板；一个色名都认不出才回退照片识别)。
+                纯 OpenCV/词库，毫秒级。
+                """
+                body = self.read_body_json()
+                _msrcs = [s for s in (body.get("srcs") or []) if s and os.path.isfile(s)]
+                if not _msrcs:
+                    return self.send_json({"error": "no photos"}, 400)
+                from core import moodboard_showcase as _mb
+                _mtext = str(body.get("text") or "").strip()
+                if _mtext:
+                    try:
+                        from core.collage_palette import palette_from_text as _pft
+                        _pt = _pft(_mtext)
+                    except BaseException:
+                        _pt = None
+                        traceback.print_exc()
+                    if _pt and _pt.get("colors"):
+                        _mcols = _pt["colors"][:4]
+                        return self.send_json({
+                            "family": None,
+                            "source": "text",
+                            "text": _mtext,
+                            "colors": [{"name": c.get("name"),
+                                        "hex": c.get("hex"),
+                                        "rgb": list(c.get("rgb") or [])} for c in _mcols],
+                        })
+                    # 文字没命中任何色名 → 继续走照片识别（下方）
+                _mfam = None
+                try:
+                    _mimgs = [_mb._imread_bgr(s) for s in _msrcs[:8]]
+                    _mfam = _mb.family_for_moodboard(
+                        [_mb.image_color_profile(b) for b in _mimgs])
+                except BaseException:
+                    traceback.print_exc()
+                    _mimgs = [_mb._imread_bgr(s) for s in _msrcs[:8]]
+                _mpal = _mb.detect_palette(_mimgs, _mb.N_SWATCH, forced_family=_mfam)
+                _mcols = _mb.palette_colors_of(_mpal)[:4]
+                return self.send_json({
+                    "family": _mfam,
+                    "colors": [{"name": c.get("name"),
+                                "hex": c.get("hex"),
+                                "rgb": list(c.get("rgb") or [])} for c in _mcols],
+                })
+
+            if p == "/api/moodboard-showcase":
+                """Moodboard 品牌板模版（core.moodboard_showcase）。
+
+                客户上传 ≥5 张照片 -> 四格依次拼合（2-5 张）+ 主色圆点
+                （复用 collage_palette 识别口径，palette_edit 可改）+
+                第 1 张照片做白边主卡片上滑 + 自动抠图贴纸（可选）滑入 +
+                定格后主卡原图与四格原图依次全屏硬切展示，回拼合图淡出。
+                配乐默认 moodboard_nuanguang.mp3（2026-11-25 客户指定「暖光」）。
+
+                入参(JSON)：srcs 图片路径列表(必填，≥5 张：第1张=主卡片、
+                第2-5张=四格、第6张起追加进轮播，最多 20) / project 项目id(可选) /
+                ratio 画幅(默认 9x16) / fps(默认 30) / silent true 跳过配乐 /
+                sticker "auto"(默认，自动抠图，失败则无贴纸) | "none" | 贴纸图路径 /
+                palette_edit {name, colors:[{name, hex|rgb}]} 客户编辑色板(可选) /
+                voiceover {on, selling, cta} step4 三段式口播(可选，配音+字幕；
+                  成片含 BGM 时自动压低 BGM 叠人声，失败不影响交付)。
+                返回：异步 job，result 含 {video, file, secs, images, ratio,
+                palette, palette_colors, sticker_used}。
+                """
+                body = self.read_body_json()
+                branding = body.get("branding") or None
+                pid = body.get("project")
+                srcs = [s for s in (body.get("srcs") or []) if s]
+                srcs = [s for s in srcs if os.path.isfile(s)]
+                if len(srcs) < 5:
+                    return self.send_json(
+                        {"error": "This template needs at least 5 photos — the first becomes the hero card, the next four fill the grid"}, 400)
+                from core.card_pan import norm_ratio as _norm_ratio
+                ratio = _norm_ratio(body.get("ratio"))
+                fps = int(body.get("fps") or 30)
+                sticker = body.get("sticker")
+                if sticker is None:
+                    sticker = "auto"
+                sticker = str(sticker)
+                sticker_src = sticker if (sticker and sticker != "auto"
+                                          and sticker != "none"
+                                          and os.path.isfile(sticker)) else None
+                if sticker == "none":
+                    sticker = "none"
+                else:
+                    sticker = "auto"
+                # 主题族由 core.moodboard_showcase.family_for_moodboard 自算
+                # （品牌板口径：深木/家具色不参与投票，见模块注释）
+                fam_forced = None
+                palette_edit = body.get("palette_edit") or None
+                # 2026-11-25 客户口径：文字输入匹配色块（优先级高于照片识别；
+                # 前端把命中色编进 palette_edit 后，编辑值仍最高）
+                palette_text = str(body.get("palette_text") or "").strip() or None
+                jid = new_job("moodboard")
+
+                def work():
+                    from core import moodboard_showcase as mb
+                    # 视觉分类配置（2026-11-25）：自动识别请柬/人物/蛋糕做居中主卡
+                    # 与抠图源。无 key 时 core 内部自动回退原顺序，不影响出片。
+                    vision_cfg = dict(CONFIG.get("storyboard_api") or {})
+                    out_dir = os.path.join(project_path(pid) if pid else DATA, "moodboard")
+                    os.makedirs(out_dir, exist_ok=True)
+                    stamp = time.strftime("%m%d%H%M%S") + uuid.uuid4().hex[:3]
+                    out = os.path.join(out_dir, "moodboard_%s_%s.mp4" % (ratio, stamp))
+
+                    def prog(done, total_, msg=""):
+                        job_progress(jid, int(done), int(total_ or 100), msg)
+
+                    res = mb.render_moodboard(srcs, out, ratio=ratio, fps=fps,
+                                              progress=prog,
+                                              palette_edit=palette_edit,
+                                              palette_text=palette_text,
+                                              forced_family=fam_forced,
+                                              sticker=sticker,
+                                              sticker_src=sticker_src,
+                                              vision_cfg=vision_cfg)
+                    secs = res["secs"]
+                    # BGM：默认「暖光」（2026-11-25 客户指定）；失败不影响画面交付。
+                    # 2026-11-25 客户反馈「没有 BGM」→ 加三步兜底并回传 bgm 供核对：
+                    #   1) 指定曲；2) 暖光固定曲；3) 任意 moodboard_* 曲目。
+                    bgm_used = None
+                    _bf = None
+                    bgm_error = None
+                    if not body.get("silent"):
+                        _bf = _bgm_pick(body, "moodboard_nuanguang.mp3")
+                        if not os.path.isfile(_bf):
+                            _alts = [f for f in os.listdir(BGM_DIR)
+                                     if f.startswith("moodboard_") and f.endswith(".mp3")]
+                            if _alts:
+                                _bf = os.path.join(BGM_DIR, sorted(_alts)[0])
+                        if os.path.isfile(_bf):
+                            try:
+                                _mix = out + ".mix.mp4"
+                                job_progress(jid, 92, 100, "Adding music")
+                                compose.mix_bgm(out, _bf, _mix, gain_db=-4.0,
+                                                fade_in=1.0, fade_out=2.2)
+                                if os.path.isfile(_mix) and os.path.getsize(_mix) > 1024:
+                                    os.replace(_mix, out)
+                                    bgm_used = os.path.basename(_bf)
+                                else:
+                                    bgm_error = "mix output empty"
+                            except BaseException as _bgm_exc:
+                                bgm_error = "%s: %s" % (type(_bgm_exc).__name__, _bgm_exc)
+                                traceback.print_exc()
+                        else:
+                            bgm_error = "bgm file missing"
+                    # 口播后处理（2026-11-26）：与其余模版一致，step4 勾选后做三段式
+                    # 英文配音 + 字幕。成片此时已含 BGM → 自动压低 BGM 叠人声；
+                    # BGM 混音失败时用选曲文件兜底背景。任何失败不影响画面交付。
+                    vo = body.get("voiceover") or {}
+                    vo_meta = None
+                    vo_error = None
+                    if vo.get("on"):
+                        try:
+                            from core import voiceover as _volib
+                            _cfg = dict(CONFIG.get("storyboard_api") or {})
+
+                            def _vprog(done, total_, msg=""):
+                                job_progress(jid, 96 + int(done) * 4 // max(1, int(total_ or 100)),
+                                             100, msg or "Adding voiceover")
+
+                            _vo_out = out + ".vo.mp4"
+                            vo_meta = _volib.voiceover_on_rendered(
+                                out, _vo_out, srcs, 0.0, secs, secs, [],
+                                str(vo.get("selling") or "").strip(),
+                                str(vo.get("cta") or "view").strip(),
+                                _cfg, progress=_vprog,
+                                beats=_volib.three_act_beats(secs),
+                                fallback_bgm=_bf if _bf and os.path.isfile(_bf) else None)
+                            if os.path.isfile(_vo_out) and os.path.getsize(_vo_out) > 1024:
+                                os.replace(_vo_out, out)
+                        except BaseException as _vo_exc:
+                            traceback.print_exc()
+                            vo_error = "%s: %s" % (type(_vo_exc).__name__, _vo_exc)
+                    base = os.path.basename(out)
+                    if pid:
+                        p2 = load_project(pid)
+                        p2.setdefault("moodboard", []).append(
+                            {"file": out, "name": "Moodboard %ss" % secs,
+                             "kind": "moodboard", "dur": secs})
+                        save_project(p2)
+                        video = "/media/%s/moodboard/%s" % (pid, base)
+                    else:
+                        video = "/media/moodboard/%s" % base
+                    return {"video": video, "file": out, "secs": secs,
+                            "images": res.get("images"), "ratio": res.get("ratio"),
+                            "palette": res.get("palette"),
+                            "palette_name": res.get("palette_name"),
+                            "palette_colors": res.get("palette_colors"),
+                            "sticker_used": res.get("sticker_used"),
+                            "sticker_src": res.get("sticker_src"),
+                            "shot_info": res.get("shot_info"),
+                            "bgm": bgm_used, "bgm_error": bgm_error,
+                            "voiceover": bool(vo_meta), "voiceover_error": vo_error}
+                run_job(jid, work, branding=branding)
+                return self.send_json({"job": jid})
+
             if p == "/api/three-screen":
                 g = self._ai_gate("caption")
                 if g:
@@ -3535,6 +3743,108 @@ class Handler(SimpleHTTPRequestHandler):
                         video = "/media/%s/bwreveal/%s" % (pid, base)
                     else:
                         video = "/media/bwreveal/%s" % base
+                    return {"video": video, "file": out, "secs": secs,
+                            "images": res["images"], "ratio": res.get("ratio"),
+                            "voiceover": bool(vo_meta),
+                            "voiceover_error": vo_error}
+                run_job(jid, work, branding=branding)
+                return self.send_json({"job": jid})
+
+            if p == "/api/before-after":
+                """前后对比模版（Mock Up / Finished Invitation）—— 首张为设计稿(mockup)，
+                其余为实拍图。首张停留 0.7s 带「Mock Up」标题横条，
+                其余各 1.2s（末张 1.5s）带「Finished Invitation」横条；白底纹黑衬线字、
+                宽度贴合文字、画面上方约 6% 高度；图片按画幅居中裁剪铺满、无缩放动画。
+                转场：1→2 向右拉（1.8s 慢速拖动，旧图整体右移被拉出画面、新图从左侧跟进，复刻参考片
+                New Before & Snap 开头）→ 左推 → 圆形揭幕 → 上移 → 斜擦（各 0.4s），更多张在 push/iris/slide_up/wipe 循环。
+                BGM 默认 bgm/before_after_bgm.wav（单次播放随片长截断）。
+                入参(JSON)：srcs 图片路径(>=2，首张为设计稿) / project / ratio / fps /
+                title 首张标题(可选) / label 后续图标签(可选) / show_text(默认 True) / silent / branding / voiceover(可选)
+                返回：异步 job，result 含 {video, file, secs, images, ratio}"""
+                body = self.read_body_json()
+                branding = body.get("branding") or None
+                pid = body.get("project")
+                srcs = [s for s in (body.get("srcs") or []) if s]
+                srcs = [s for s in srcs if os.path.isfile(s)]
+                if len(srcs) < 2:
+                    return self.send_json(
+                        {"error": "This template needs at least 2 photos — a mock-up first, then real-life shots"}, 400)
+                from core.card_pan import norm_ratio as _norm_ratio
+                ratio = _norm_ratio(body.get("ratio"))
+                fps = int(body.get("fps") or 30)
+                title = str(body.get("title") or "").strip()
+                label = str(body.get("label") or "").strip()
+                use_text = body.get("show_text", True)
+                if isinstance(use_text, str):
+                    use_text = use_text.lower() in ("1", "true", "yes", "on")
+                jid = new_job("before_after")
+
+                def work():
+                    from core import before_after as ba
+                    out_dir = os.path.join(project_path(pid) if pid else DATA, "before_after")
+                    os.makedirs(out_dir, exist_ok=True)
+                    stamp = time.strftime("%m%d%H%M%S") + uuid.uuid4().hex[:3]
+                    out = os.path.join(out_dir, "ba_%s_%s.mp4" % (ratio, stamp))
+
+                    def prog(done, total_, msg=""):
+                        if total_:
+                            job_progress(jid, int(12 + 80 * done / max(1, total_)), 100, msg or "Rendering")
+                        else:
+                            job_progress(jid, int(done), 100, msg or "Rendering")
+
+                    res = ba.render_before_after(srcs, out, ratio=ratio, fps=fps,
+                                                 title=title, label=label,
+                                                 use_text=use_text,
+                                                 progress=prog)
+                    secs = res["secs"]
+                    _bf = None
+                    if not body.get("silent"):
+                        try:
+                            _bf = _bgm_pick(body, "before_after_bgm.mp3")
+                            if os.path.isfile(_bf):
+                                _mix = out + ".mix.mp4"
+                                job_progress(jid, 94, 100, "Adding music")
+                                compose.mix_bgm(out, _bf, _mix, gain_db=-4.0,
+                                                fade_in=0.8, fade_out=2.0)
+                                if os.path.isfile(_mix) and os.path.getsize(_mix) > 1024:
+                                    os.replace(_mix, out)
+                        except BaseException:
+                            traceback.print_exc()
+                    _vo = body.get("voiceover") or {}
+                    vo_meta = None
+                    vo_error = None
+                    if _vo.get("on"):
+                        try:
+                            from core import voiceover as _volib
+                            _cfg = dict(CONFIG.get("storyboard_api") or {})
+
+                            def _vprog(done, total_, msg=""):
+                                job_progress(jid, 94 + int(done) * 6 // max(1, int(total_ or 100)),
+                                             100, msg or "Adding voiceover")
+
+                            _vo_out = out + ".vo.mp4"
+                            vo_meta = _volib.voiceover_on_rendered(
+                                out, _vo_out, srcs, 0.0, secs, secs, [],
+                                str(_vo.get("selling") or "").strip(),
+                                str(_vo.get("cta") or "view").strip(),
+                                _cfg, progress=_vprog, fallback_bgm=_bf,
+                                beats=_volib.three_act_beats(secs),
+                                sub_pos="lower")
+                            if os.path.isfile(_vo_out) and os.path.getsize(_vo_out) > 1024:
+                                os.replace(_vo_out, out)
+                        except BaseException as _vo_exc:
+                            traceback.print_exc()
+                            vo_error = "%s: %s" % (type(_vo_exc).__name__, _vo_exc)
+                    base = os.path.basename(out)
+                    if pid:
+                        p2 = load_project(pid)
+                        p2.setdefault("before_after", []).append(
+                            {"file": out, "name": "Before / After %ss" % secs,
+                             "kind": "before_after", "dur": secs})
+                        save_project(p2)
+                        video = "/media/%s/before_after/%s" % (pid, base)
+                    else:
+                        video = "/media/before_after/%s" % base
                     return {"video": video, "file": out, "secs": secs,
                             "images": res["images"], "ratio": res.get("ratio"),
                             "voiceover": bool(vo_meta),
@@ -3986,6 +4296,89 @@ class Handler(SimpleHTTPRequestHandler):
                             "voiceover": bool(vo_meta),
                             "voiceover_error": vo_error}
                 run_job(jid, work, branding=branding)
+                return self.send_json({"job": jid})
+
+            if p == "/api/hybrid-ai":
+                """智能混合运镜模版（Hybrid Camera Motion）—— 按图自动分流：
+                有文字/人脸/虚焦 → 本地 CM 几何运镜；无字有纵深 → Seedance AI 图生视频。
+                变长分配、全片 <= 30s；AI 失败自动降级为本地运镜，成片照出。
+                入参: srcs(2-12图) / project / ratio / fps / ai_count(默认2) /
+                      total_secs(默认30) / no_ai(true=全本地零成本) / silent /
+                      bgm。返回 job，result 含 {video, file, secs, shots, ai_count,
+                      code_count, ai_degraded, warnings}。"""
+                body = self.read_body_json()
+                branding = body.get("branding") or None
+                pid = body.get("project")
+                srcs = [s for s in (body.get("srcs") or []) if s]
+                srcs = [s for s in srcs if os.path.isfile(s)]
+                if len(srcs) < 2:
+                    return self.send_json(
+                        {"error": "This template needs at least 2 photos"}, 400)
+                if len(srcs) > 12:
+                    srcs = srcs[:12]
+                from core.card_pan import norm_ratio as _norm_ratio
+                ratio = _norm_ratio(body.get("ratio"))
+                fps = int(body.get("fps") or 30)
+                # 2026-11-23 用户约束：AI 镜头最多使用 3 张图片。
+                ai_count = max(0, min(3, int(body.get("ai_count", 2) or 2)))
+                total_secs = float(body.get("total_secs") or 30.0)
+                no_ai = body.get("no_ai", False)
+                if isinstance(no_ai, str):
+                    no_ai = no_ai.lower() in ("1", "true", "yes", "on")
+                jid = new_job("hybrid_ai")
+
+                def work():
+                    from core import hybrid_ai as ha
+                    out_dir = os.path.join(project_path(pid) if pid else DATA, "hybrid")
+                    os.makedirs(out_dir, exist_ok=True)
+                    stamp = time.strftime("%m%d%H%M%S") + uuid.uuid4().hex[:3]
+                    out = os.path.join(out_dir, "hybrid_%s_%s.mp4" % (ratio, stamp))
+                    cfg = dict(CONFIG.get("video_api") or {})
+                    vcfg = dict(CONFIG.get("storyboard_api") or {})
+
+                    def prog(done, total_, msg=""):
+                        job_progress(jid, int(done), int(total_ or 100), msg)
+
+                    res = ha.render_hybrid_ai(
+                        srcs, out, cfg, vision_cfg=vcfg, out_dir=out_dir,
+                        ai_count=ai_count, total_secs=total_secs, ratio=ratio,
+                        fps=fps, progress=prog, no_ai=no_ai,
+                        force_ai=body.get("force_ai"),
+                        watermark=bool(cfg.get("watermark", False)))
+                    secs = res["secs"]
+                    # BGM: 2026-11-23 用户指定——hybrid 模板默认曲改为
+                    # user_leberch_green_fields_wedding.mp3（用户提供，商用需自行确认授权/署名）；
+                    # 用户上传自己的曲仍优先；失败不影响画面。
+                    if not body.get("silent"):
+                        try:
+                            bf = _bgm_pick(body, "user_leberch_green_fields_wedding.mp3")
+                            if os.path.isfile(bf):
+                                mix = out + ".mix.mp4"
+                                job_progress(jid, 92, 100, "Adding music")
+                                compose.mix_bgm(out, bf, mix, gain_db=-4.0,
+                                                fade_in=0.8, fade_out=1.8)
+                                if os.path.isfile(mix) and os.path.getsize(mix) > 1024:
+                                    os.replace(mix, out)
+                        except BaseException:
+                            traceback.print_exc()
+                    base = os.path.basename(out)
+                    if pid:
+                        p2 = load_project(pid)
+                        p2.setdefault("hybrid", []).append(
+                            {"file": out, "name": "Hybrid Camera Motion %ss" % secs,
+                             "kind": "hybrid", "dur": secs})
+                        save_project(p2)
+                        video = "/media/%s/hybrid/%s" % (pid, base)
+                    else:
+                        video = "/media/hybrid/%s" % base
+                    return {"video": video, "file": out, "secs": secs,
+                            "shots": res["shots"], "ai_count": res["ai_count"],
+                            "code_count": res["code_count"],
+                            "ai_degraded": res["ai_degraded"],
+                            "warnings": res["warnings"],
+                            "decisions": res.get("decisions", []),
+                            "ratio": ratio}
+                run_job(jid, work, branding=branding, timeout_min=40)
                 return self.send_json({"job": jid})
 
             if p == "/api/mix-cut":

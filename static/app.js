@@ -191,10 +191,11 @@ $$("[data-goto]").forEach(b => b.addEventListener("click", () => goto(+b.dataset
 async function refreshProjects(selectId) {
   const { projects } = await api("/api/projects");
   S.projects = projects;
-  const visible = S.showAll ? projects : projects.filter(p => S.sessionIds.indexOf(p.id) >= 0);
+  const visible = S.showAll ? projects
+    : projects.filter(p => S.sessionIds.indexOf(p.id) >= 0 || p.shared);
   const sel = $("#projectSelect");
   sel.innerHTML = visible.map(p =>
-    `<option value="${p.id}">${p.name}</option>`).join("") ||
+    `<option value="${p.id}">${p.name}${p.shared ? " ★" : ""}</option>`).join("") ||
     `<option value="">(no project in this session — create one)</option>`;
   if (selectId && visible.some(p => p.id === selectId)) sel.value = selectId;
   S.project = visible.find(p => p.id === sel.value) || null;
