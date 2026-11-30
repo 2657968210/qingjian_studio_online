@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理后台 · Studio</title>
+<style>
+  :root{
+    --ink:#221f1b;--ink-2:#6b655c;--ink-3:#9a938a;--line:#e7e0d4;--line-2:#ded7ca;
+    --surface:#fff;--surface-2:#faf8f4;--page:#f4f1ea;--accent:#4a5746;--accent-2:#3c4839;
+    --accent-soft:#eef1ec;--warn:#b4441f;--warn-soft:#fbece7;--ok:#2f7a4f;--ok-soft:#eaf4ee;
+    --blue:#33577a;--blue-soft:#eaf0f6;--gold:#9a7426;--gold-soft:#f6f0e2;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--page);color:var(--ink);
+    font:500 14px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+  button,input,select{font-family:inherit}
+  button{cursor:pointer}
+  a{color:var(--accent);text-decoration:none}
+
+  /* 登录 */
+  #loginWrap{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
+    background:var(--page);padding:24px}
+  .login-card{width:100%;max-width:390px;background:var(--surface);border:1px solid var(--line);
+    border-radius:16px;padding:38px 34px;box-shadow:0 10px 34px rgba(34,31,27,.07)}
+  .login-card .mark{font:600 11px/1 Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
+  .login-card h1{font-size:22px;font-weight:600;margin:14px 0 4px}
+  .login-card .sub{color:var(--ink-2);font-size:13px;margin:0 0 26px}
+  .field{margin-bottom:15px}
+  .field label{display:block;color:var(--ink-2);font-size:12.5px;margin-bottom:6px}
+  .field input{width:100%;padding:11px 13px;border:1px solid var(--line-2);border-radius:9px;
+    background:var(--surface);color:var(--ink);font-size:14px;outline:none}
+  .field input:focus{border-color:var(--accent)}
+  .btn-primary{width:100%;padding:12px;border:1px solid var(--accent);border-radius:9px;
+    background:var(--accent);color:#fff;font-weight:600;font-size:14px;margin-top:6px}
+  .btn-primary:hover{background:var(--accent-2)}
+  .btn-primary:disabled{opacity:.55;cursor:default}
+  .login-msg{margin-top:14px;padding:11px 13px;border-radius:9px;background:var(--warn-soft);
+    color:var(--warn);font-size:13px;display:none}
+
+  /* 布局 */
+  #app{display:none;min-height:100vh}
+  .side{position:fixed;left:0;top:0;bottom:0;width:220px;background:var(--surface);
+    border-right:1px solid var(--line);display:flex;flex-direction:column;padding:22px 0}
+  .side .brand{padding:0 22px 20px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .side .brand .mark{font:600 10px/1 Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
+  .side .brand h2{font-size:17px;font-weight:600;margin:8px 0 0}
+  .nav{padding:0 12px;flex:1}
+  .nav a{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:9px;
+    color:var(--ink-2);font-size:13.5px;margin-bottom:3px;cursor:pointer}
+  .nav a:hover{background:var(--surface-2)}
+  .nav a.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .nav a .ico{width:18px;height:18px;flex:none;opacity:.85}
+  .side .foot{padding:14px 22px 0;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
+  .side .foot button{border:none;background:none;color:var(--ink-2);font-size:12.5px;padding:0}
+  .side .foot button:hover{color:var(--warn)}
+
+  .main{margin-left:220px;padding:30px 34px 60px;max-width:1500px}
+  .page-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+  .page-head h1{font-size:21px;font-weight:600;margin:0}
+  .page-head .sp{flex:1}
+  .page-head .muted{color:var(--ink-3);font-size:12.5px}
+  .btn{padding:8px 14px;border:1px solid var(--line-2);border-radius:8px;background:var(--surface);
+    color:var(--ink);font-size:13px}
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+
+  /* 统计卡 */
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:26px}
+  .stat{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:18px 20px}
+  .stat .label{color:var(--ink-2);font-size:12.5px;margin-bottom:8px}
+  .stat .val{font-size:29px;font-weight:600;line-height:1.1;letter-spacing:-.02em}
+  .stat .sub{color:var(--ink-3);font-size:11.5px;margin-top:7px}
+  .stat.green .val{color:var(--ok)} .stat.blue .val{color:var(--blue)}
+  .stat.gold .val{color:var(--gold)} .stat.warn .val{color:var(--warn)}
+
+  /* 表格 */
+  .panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;overflow:hidden;margin-bottom:22px}
+  .panel .ph{padding:15px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .panel .ph h3{font-size:14px;font-weight:600;margin:0}
+  .panel .ph .sp{flex:1}
+  .panel .ph .hint{color:var(--ink-3);font-size:12px}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
+  th{background:var(--surface-2);color:var(--ink-2);font-weight:600;font-size:12px;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#fdfcf9}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--ink-2)}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600}
+  .pill.plan{background:var(--accent-soft);color:var(--accent)}
+  .pill.in{background:var(--ok-soft);color:var(--ok)}
+  .pill.out{background:var(--warn-soft);color:var(--warn)}
+  .pill.hold{background:var(--gold-soft);color:var(--gold)}
+  .bar{height:7px;border-radius:99px;background:var(--line);overflow:hidden;min-width:88px}
+  .bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
+  .bar i.low{background:var(--warn)}
+  .empty{text-align:center;color:var(--ink-3);padding:38px 16px;font-size:13px}
+  .err{padding:13px 16px;border-radius:9px;background:var(--warn-soft);color:var(--warn);
+    margin-bottom:16px;font-size:13px;display:none}
+  input.filter{padding:7px 11px;border:1px solid var(--line-2);border-radius:8px;
+    background:var(--surface);color:var(--ink);font-size:13px;outline:none;min-width:210px}
+  input.filter:focus{border-color:var(--accent)}
+  .sec-title{font-size:15px;font-weight:600;margin:0 0 14px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+  @media(max-width:1100px){.grid2{grid-template-columns:1fr}}
+  @media(max-width:760px){.side{width:100%;height:auto;position:static;flex-direction:row;
+    align-items:center;padding:12px}.side .brand{border:none;margin:0;padding:0 14px}
+    .nav{display:flex;padding:0;overflow:auto}.nav a{white-space:nowrap;margin:0}
+    .side .foot{display:none}.main{margin-left:0;padding:20px}}
+</style>
+</head>
+<body>
+
+<!-- 登录 -->
+<div id="loginWrap">
+  <div class="login-card">
+    <div class="mark">Studio Admin</div>
+    <h1>管理后台</h1>
+    <p class="sub">查看账户、积分与生成记录</p>
+    <div class="field"><label for="em">运营账号（邮箱）</label>
+      <input id="em" type="email" autocomplete="username" placeholder="name@example.com"></div>
+    <div class="field"><label for="pw">密码</label>
+      <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••"></div>
+    <button id="loginBtn" class="btn-primary">登 录</button>
+    <div id="loginMsg" class="login-msg"></div>
+  </div>
+</div>
+
+<!-- 主体 -->
+<div id="app">
+  <aside class="side">
+    <div class="brand"><div class="mark">Studio Admin</div><h2>管理后台</h2></div>
+    <nav class="nav">
+      <a data-view="overview" class="on"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>概览</a>
+      <a data-view="accounts"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 4.2a3 3 0 010 5.6M18 14.8c2 .8 3 2.4 3 5.2"/></svg>账户</a>
+      <a data-view="points"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5s2.2 3 5 3.5 5 1.6 5 3.5-2.2 3.5-5 3.5-5-1-5-3"/></svg>积分记录</a>
+      <a data-view="records"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/></svg>生成记录</a>
+    </nav>
+    <div class="foot"><button id="logoutBtn">退出登录</button></div>
+  </aside>
+
+  <main class="main">
+    <div id="err" class="err"></div>
+
+    <!-- 概览 -->
+    <section data-view="overview">
+      <div class="page-head"><h1>概览</h1><div class="sp"></div>
+        <span class="muted" id="ovPeriod"></span>
+        <button class="btn" data-refresh>刷新</button></div>
+      <div class="cards" id="ovCards"></div>
+      <div class="grid2">
+        <div class="panel"><div class="ph"><h3>说明</h3></div>
+          <div style="padding:18px 20px;color:var(--ink-2);font-size:13px;line-height:1.9">
+            数据来自本地账本，只读展示，不影响出片与配额。<br>
+            · <b>账户</b>：登录过的客户 + 账本中出现过的客户<br>
+            · <b>积分</b>：初始额度 200 点；每生成一段扣 20 点；下单充值累加进总额度<br>
+            · <b>预占（hold）</b>：生成中临时锁定，成功后转为消耗，失败自动释放
+          </div></div>
+        <div class="panel"><div class="ph"><h3>账本口径</h3></div>
+          <table><tbody>
+            <tr><td>累计生成</td><td class="mono" id="ovGen">—</td></tr>
+            <tr><td>累计消耗积分</td><td class="mono" id="ovUsed">—</td></tr>
+            <tr><td>累计充值积分</td><td class="mono" id="ovTop">—</td></tr>
+            <tr><td>当前预占</td><td class="mono" id="ovHeld">—</td></tr>
+          </tbody></table></div>
+      </div>
+    </section>
+
+    <!-- 账户 -->
+    <section data-view="accounts" style="display:none">
+      <div class="page-head"><h1>账户</h1><div class="sp"></div>
+        <input id="accFilter" class="filter" type="text" placeholder="搜索邮箱 / 客户ID">
+        <button class="btn" data-refresh>刷新</button></div>
+      <div class="panel"><div class="ph"><h3>客户列表</h3><div class="sp"></div>
+        <span class="hint" id="accCount">—</span></div>
+        <table><thead><tr>
+          <th>客户</th><th>套餐</th><th>总额度</th><th>已用</th><th>可用</th>
+          <th>充值</th><th>生成数</th><th>最近活动</th>
+        </tr></thead><tbody id="accRows"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <!-- 积分记录 -->
+    <section data-view="points" style="display:none">
+      <div class="page-head"><h1>积分记录</h1><div class="sp"></div>
+        <input id="ptFilter" class="filter" type="text" placeholder="按客户ID过滤，留空=全部">
+        <button class="btn" data-refresh>刷新</button></div>
+      <div class="panel"><div class="ph"><h3>流水</h3><div class="sp"></div>
+        <span class="hint" id="ptCount">—</span></div>
+        <table><thead><tr>
+          <th>时间</th><th>客户</th><th>类型</th><th>变动</th><th>说明</th><th>流水号</th>
+        </tr></thead><tbody id="ptRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody></table>
+      </div>
+    </section>
+
+    <!-- 生成记录 -->
+    <section data-view="records" style="display:none">
+      <div class="page-head"><h1>生成记录</h1><div class="sp"></div>
+        <input id="recFilter" class="filter" type="text" placeholder="按客户ID过滤，留空=全部">
+        <button class="btn" data-refresh>刷新</button></div>
+      <div class="panel"><div class="ph"><h3>成片</h3><div class="sp"></div>
+        <span class="hint" id="recCount">—</span></div>
+        <table><thead><tr>
+          <th>生成时间</th><th>客户</th><th>模板</th><th>点数</th><th>成片</th>
+        </tr></thead><tbody id="recRows"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody></table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(function(){
+  var HOST = location.origin, view = "overview";
+  // 线上门禁：平台反代吞 Cookie/Authorization，所有请求必须带 URL 令牌 sharecode。
+  // 从当前页面地址继承 sharecode，自动拼到每个 API 请求（本地/内网无该参数时行为不变）。
+  var _sc = new URLSearchParams(location.search).get("sharecode") || "";
+  function withSC(path){
+    if(!_sc || path.indexOf("sharecode=")>=0) return path;
+    return path + (path.indexOf("?")>=0 ? "&" : "?") + "sharecode=" + encodeURIComponent(_sc);
+  }
+  var $ = function(id){ return document.getElementById(id); };
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function fmt(s){ if(!s) return "—"; var d=new Date(s.replace("T"," "));
+    if(isNaN(d)) return esc(s);
+    return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+
+      String(d.getDate()).padStart(2,"0")+" "+String(d.getHours()).padStart(2,"0")+
+      ":"+String(d.getMinutes()).padStart(2,"0"); }
+  function showErr(m){ var e=$("err"); e.textContent=m; e.style.display="block"; }
+  function clearErr(){ $("err").style.display="none"; }
+
+  function api(path){
+    return fetch(HOST+withSC(path),{credentials:"same-origin"})
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+      .then(function(res){
+        if(!res.ok){ if(res.j.error==="session_expired"||res.j.error==="forbidden") showLogin();
+          throw new Error(res.j.error||("HTTP "+res.status)); }
+        return res.j;
+      });
+  }
+
+  function showLogin(){ $("loginWrap").style.display="flex"; $("app").style.display="none"; }
+  function showApp(){ $("loginWrap").style.display="none"; $("app").style.display="block"; }
+
+  function doLogin(){
+    var m=$("loginMsg"); m.style.display="none";
+    var e=$("em").value.trim(), p=$("pw").value;
+    if(!e||!p){ m.textContent="请输入账号和密码"; m.style.display="block"; return; }
+    $("loginBtn").disabled=true;
+    fetch(HOST+withSC("/api/ops/login"),{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({email:e,password:p})})
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+      .then(function(res){ if(!res.ok||res.j.error){ m.textContent=res.j.error||"登录失败";
+          m.style.display="block"; return; }
+        $("pw").value=""; showApp(); load(); })
+      .catch(function(x){ m.textContent="网络错误："+x; m.style.display="block"; })
+      .finally(function(){ $("loginBtn").disabled=false; });
+  }
+
+  function card(label,val,sub,cls){
+    return '<div class="stat '+(cls||'')+'"><div class="label">'+esc(label)+'</div>'+
+      '<div class="val">'+esc(val)+'</div><div class="sub">'+esc(sub||'')+'</div></div>';
+  }
+  function loadOverview(){
+    return api("/api/admin/overview").then(function(j){
+      var o=j.overview||{};
+      $("ovPeriod").textContent="账期 "+esc(o.period||"—");
+      $("ovCards").innerHTML =
+        card("账户总数",o.accounts,"登录 + 账本客户","")+
+        card("累计生成",o.generations_total,"本月 "+o.generations_month+" · 今日 "+o.generations_today,"blue")+
+        card("消耗积分",o.points_used_total,"本月 "+o.points_used_month,"gold")+
+        card("充值积分",o.points_topup_total,"共 "+o.topups_count+" 笔","green")+
+        card("当前预占",o.points_held,"生成中临时锁定","warn");
+      $("ovGen").textContent=o.generations_total+" 段";
+      $("ovUsed").textContent=o.points_used_total+" 点";
+      $("ovTop").textContent=o.points_topup_total+" 点";
+      $("ovHeld").textContent=o.points_held+" 点";
+    });
+  }
+  function loadAccounts(){
+    var f=$("accFilter").value.trim().toLowerCase();
+    return api("/api/admin/accounts").then(function(j){
+      var list=j.accounts||[];
+      var show=f?list.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
+        (x.customer_id||"").toLowerCase().indexOf(f)>=0; }):list;
+      $("accCount").textContent=show.length+" / "+list.length+" 个账户";
+      if(!show.length){ $("accRows").innerHTML='<tr><td colspan="8" class="empty">无匹配账户</td></tr>'; return; }
+      $("accRows").innerHTML=show.map(function(x){
+        var pct=x.cap?Math.min(100,Math.round((x.used+x.held)/x.cap*100)):0;
+        var low=pct>=80;
+        return '<tr>'+
+          '<td><b>'+esc(x.email||x.customer_id)+'</b><br><span class="mono">'+esc(x.customer_id)+'</span>'+
+            (x.name?'<br><span class="muted">'+esc(x.name)+'</span>':'')+'</td>'+
+          '<td><span class="pill plan">'+esc(x.plan)+'</span></td>'+
+          '<td class="mono">'+esc(x.cap)+'</td>'+
+          '<td class="mono">'+esc(x.used)+'</td>'+
+          '<td><div class="bar"><i class="'+(low?'low':'')+'" style="width:'+pct+'%"></i></div>'+
+            '<span class="mono">'+esc(x.available)+'</span></td>'+
+          '<td class="mono">'+esc(x.topup)+'</td>'+
+          '<td class="mono">'+esc(x.generations)+'</td>'+
+          '<td class="mono">'+fmt(x.last_active)+'</td>'+
+        '</tr>'; }).join("");
+    });
+  }
+  function loadPoints(){
+    var f=$("ptFilter").value.trim();
+    return api("/api/admin/points"+(f?"?cid="+encodeURIComponent(f):"")).then(function(j){
+      var list=j.points||[];
+      $("ptCount").textContent=list.length+" 条流水";
+      if(!list.length){ $("ptRows").innerHTML='<tr><td colspan="6" class="empty">暂无积分流水</td></tr>'; return; }
+      $("ptRows").innerHTML=list.map(function(x){
+        var k=x.kind, pill=k==="topup"?'<span class="pill in">充值</span>':
+          k==="hold"?'<span class="pill hold">预占</span>':'<span class="pill out">消耗</span>';
+        var d=Number(x.delta||0);
+        var delta='<b style="color:'+(d>0?"var(--ok)":"var(--warn)")+'">'+(d>0?"+":"")+d+'</b>';
+        var note=k==="topup"?("订单 "+esc(x.order_no||x.ref)+(x.plan?" · "+esc(x.plan):"")):
+          k==="hold"?("生成中 · "+esc(x.status||"")):("账期 "+esc(x.period||""));
+        return '<tr><td class="mono">'+fmt(x.created_at)+'</td>'+
+          '<td>'+esc(x.email||x.customer_id)+'<br><span class="mono">'+esc(x.customer_id)+'</span></td>'+
+          '<td>'+pill+'</td><td class="mono">'+delta+'</td><td>'+note+'</td>'+
+          '<td class="mono" title="'+esc(x.ref)+'">'+esc(String(x.ref||"").slice(0,12))+'…</td></tr>';
+      }).join("");
+    });
+  }
+  function loadRecords(){
+    var f=$("recFilter").value.trim();
+    return api("/api/records"+(f?"?cid="+encodeURIComponent(f):"")).then(function(j){
+      var list=j.records||[];
+      $("recCount").textContent=list.length+" 条记录";
+      if(!list.length){ $("recRows").innerHTML='<tr><td colspan="5" class="empty">暂无生成记录</td></tr>'; return; }
+      $("recRows").innerHTML=list.map(function(it){
+        var vid=it.video?'<a href="'+esc(it.video)+'?dl=1" download>下载</a>':
+          '<span class="muted">未关联</span>';
+        return '<tr><td class="mono">'+fmt(it.created_at)+'</td>'+
+          '<td>'+esc(it.email||it.customer_id)+'<br><span class="mono">'+esc(it.customer_id)+'</span></td>'+
+          '<td>'+esc(it.template_label||it.template)+'</td>'+
+          '<td><span class="pill out">-'+esc(it.points)+'</span></td><td>'+vid+'</td></tr>';
+      }).join("");
+    });
+  }
+  function load(){
+    clearErr();
+    var fn={overview:loadOverview,accounts:loadAccounts,points:loadPoints,records:loadRecords}[view];
+    if(fn) fn().catch(function(e){ showErr("加载失败："+e.message); });
+  }
+
+  document.querySelectorAll(".nav a").forEach(function(a){
+    a.addEventListener("click",function(){
+      view=a.getAttribute("data-view");
+      document.querySelectorAll(".nav a").forEach(function(x){ x.classList.toggle("on",x===a); });
+      document.querySelectorAll("main section").forEach(function(s){
+        s.style.display=(s.getAttribute("data-view")===view)?"block":"none"; });
+      load();
+    });
+  });
+  document.querySelectorAll("[data-refresh]").forEach(function(b){
+    b.addEventListener("click",load); });
+  $("accFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
+  $("ptFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
+  $("recFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
+  $("loginBtn").addEventListener("click",doLogin);
+  $("pw").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
+  $("em").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
+  $("logoutBtn").addEventListener("click",function(){
+    fetch(HOST+withSC("/api/logout"),{method:"POST",credentials:"same-origin"})
+      .then(function(){ showLogin(); }).catch(function(){ showLogin(); }); });
+
+  api("/api/me").then(function(){ showApp(); load(); }).catch(function(){ showLogin(); });
+})();
+</script>
+</body>
+</html>

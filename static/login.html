@@ -82,6 +82,20 @@
       e.style.display = "none";
       btn.disabled = true; btn.textContent = "SIGNING IN…";
       try {
+        // ---- 首选：浏览器直连 Magento（密码不经过工作台服务器）----
+        var d = await tryDirect(email, pw);
+        if (d && d.ok) {
+          try { localStorage.setItem("jp_studio_email", email); } catch (e2) {}
+          location.href = next;
+          return;
+        }
+        if (d && d.wrong) {
+          e.textContent = "Invalid email or password."; e.style.display = "block";
+          return;
+        }
+        if (d && d.err) { e.textContent = d.err; e.style.display = "block"; return; }
+
+        // ---- 回退：服务器代验（内网/本地可用）----
         var r = await fetch("/api/login", {method:"POST",
           headers:{"Content-Type":"application/json"}, body: JSON.stringify({email:email, password:pw})});
         if (r.ok) {
@@ -97,6 +111,46 @@
         btn.disabled = false; btn.textContent = "LOGIN";
       }
     });
+
+    // ---- 浏览器直连 Magento（2026-11-26）----
+    // 服务端不可用时（公网机房 IP 被 Cloudflare 拦），由客户浏览器直接向
+    // Magento 完成 token + customers/me，再把结果交给 /api/login/direct 签发会话。
+    // 密码全程只在浏览器与 Magento 之间传递。需 Magento 端为 /rest/V1/ 开
+    // CORS（限定本站 origin）；未配置 CORS 时 fetch 抛错 → 静默回退服务器代验。
+    var AUTH_BASE = "";
+
+    async function pubConfig() {
+      try {
+        var r = await fetch("/api/auth/pubconfig");
+        var j = await r.json();
+        return (j && j.direct_enabled && j.base_url)
+          ? j.base_url.replace(/\/+$/, "") : "";
+      } catch (e2) { return ""; }
+    }
+
+    async function tryDirect(email, pw) {
+      if (!AUTH_BASE) return null;
+      try {
+        var r = await fetch(AUTH_BASE + "/rest/V1/integration/customer/token",
+          {method: "POST", headers: {"Content-Type": "application/json"},
+           body: JSON.stringify({username: email, password: pw})});
+        if (r.status === 401) return {wrong: true};
+        if (!r.ok) return null;
+        var token = await r.json();
+        if (typeof token !== "string" || !token) return null;
+        var me = await fetch(AUTH_BASE + "/rest/V1/customers/me",
+                             {headers: {"Authorization": "Bearer " + token}});
+        if (!me.ok) return null;
+        var cust = await me.json();
+        var r2 = await fetch("/api/login/direct", {method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({token: token, customer: cust, email: email})});
+        if (r2.ok) return {ok: true};
+        if (r2.status === 400) return null;   // 服务端未启用直连 → 走回退
+        var j = await r2.json().catch(function () { return {}; });
+        return {err: enError(j)};
+      } catch (e2) { return null; }           // CORS/网络失败 → 走回退
+    }
   })();
 </script>
 </body></html>

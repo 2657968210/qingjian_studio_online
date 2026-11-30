@@ -29,3 +29,8 @@ _bak_*/
 _patch_*.py
 _make_fullpack.py
 *.png
+# 本地启动辅助（非服务端组件，不进官方仓库）
+_open_browser.py
+启动管理后台.bat
+_tmp/
+_archive/

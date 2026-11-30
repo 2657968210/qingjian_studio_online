@@ -8,7 +8,11 @@ AccountProvider —— 可插拔账号来源。
 """
 import json
 import os
+import http.client
+import socket as _socket
+import ssl as _ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 
@@ -167,12 +171,135 @@ class MagentoRestProvider(AccountProvider):
         return "magento-rest (%s)" % self.base_url
 
 
+class _SNIConnection(http.client.HTTPSConnection):
+    """连源站 IP 但 TLS SNI / Host 用域名（绕过 CDN 直连源站场景）。
+
+    证书仍按域名对不上（源站证书未必含 IP）→ 校验关闭；
+    请求本身有 X-Relay-Key 共享密钥门禁，不依赖 TLS 做认证。
+    """
+
+    def __init__(self, ip, port, sni_host, timeout):
+        super().__init__(ip, port, timeout=timeout)
+        self._sni_host = sni_host
+
+    def connect(self):
+        sock = _socket.create_connection((self.host, self.port), self.timeout)
+        ctx = _ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = _ssl.CERT_NONE
+        self.sock = ctx.wrap_socket(sock, server_hostname=self._sni_host)
+
+
+class RelayProvider(AccountProvider):
+    """经自建中转服务器验证 JP 账号（2026-11-26 按 IT 口径新增）。
+
+    链路：工作台沙箱 → 自有固定 IP 服务器 POST /api/auth/relay（X-Relay-Key 门禁）
+        → 自有服务器 → www.janicepaper.com（Magento 原生接口）。
+
+    为什么绕一道：沙箱出口 IP 轮换且属机房段，被 Cloudflare 强制人机验证；
+    自有服务器 IP 固定、在客户自己管控范围内，IT 可单独放行，沙箱不再直触 Magento。
+    密码仍不落盘：中转只转发验证、返回身份 JSON，不做任何存储/日志记录密码。
+
+    配置（config.json 的 account.auth_api 段）：
+      relay_url       中转端点完整 URL，如 "https://studio.janicepaper.com/api/auth/relay"
+      relay_key       共享密钥，两端必须一致
+      relay_origin_ip 可选：填中转域名解析不到的源站 IP（如 209.50.241.231）时，
+                      TCP 直连该 IP、TLS SNI 与 Host 用 relay_url 里的域名（绕过 Cloudflare）
+      relay_timeout   秒，默认 10
+    """
+
+    def __init__(self, relay_url, relay_key, origin_ip=None, timeout=10,
+                 default_plan="standard", group_plan_map=None):
+        self.relay_url = relay_url.rstrip("/")
+        self.relay_key = relay_key
+        self.origin_ip = str(origin_ip or "").strip()
+        self.timeout = timeout
+        self.default_plan = default_plan
+        self.group_plan_map = dict(group_plan_map or {})
+
+    def _post_relay(self, email, password):
+        """向中转端点发一次验证请求，返回 (status, body_bytes)。"""
+        u = urllib.parse.urlsplit(self.relay_url)
+        https = (u.scheme == "https")
+        host = u.hostname
+        port = u.port or (443 if https else 80)
+        connect_ip = self.origin_ip or host
+        body = json.dumps({"email": email, "password": password}).encode("utf-8")
+        headers = {"Content-Type": "application/json",
+                   "Accept": "application/json",
+                   "X-Relay-Key": self.relay_key,
+                   "User-Agent": MagentoRestProvider.UA,
+                   "Host": host}
+        if https:
+            if self.origin_ip:
+                conn = _SNIConnection(connect_ip, port, sni_host=host,
+                                      timeout=self.timeout)
+            else:
+                conn = http.client.HTTPSConnection(connect_ip, port,
+                                                   timeout=self.timeout)
+        else:
+            conn = http.client.HTTPConnection(connect_ip, port,
+                                              timeout=self.timeout)
+        path = u.path or "/auth/relay"
+        conn.request("POST", path, body=body, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp.status, data
+
+    def authenticate(self, email, password):
+        try:
+            status, raw = self._post_relay(email, password)
+        except Exception as e:
+            raise AuthUnavailable("relay unreachable: %s" % type(e).__name__)
+        if status in (400, 401):
+            return None          # 中转端把账密错误统一为 401
+        if status == 403:
+            raise AccountLocked("relay: account disabled")
+        if status != 200:
+            raise AuthUnavailable("relay HTTP %s" % status)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except Exception:
+            raise AuthUnavailable("relay response not JSON")
+        if not isinstance(body, dict) or not body.get("ok"):
+            raise AuthUnavailable("relay response malformed")
+        ident = body.get("identity") or {}
+        if not str(ident.get("customer_id") or "").strip():
+            raise AuthUnavailable("relay identity missing customer_id")
+        ident.setdefault("account_lock", False)
+        return ident
+
+    def get_plan(self, plan_key):
+        cfg = load_config()
+        plan = dict(cfg["plans"].get(plan_key) or cfg["plans"][self.default_plan])
+        plan["key"] = plan_key
+        return plan
+
+    def source_name(self):
+        return "relay (%s%s)" % (self.relay_url,
+                                 " @origin " + self.origin_ip if self.origin_ip else "")
+
+
 def default_provider():
-    """按配置选择账号来源：account.auth_api.enabled=true 走 JP 真实验证，否则本地夹具。"""
+    """按配置选择账号来源，优先级：
+    1) account.auth_api.relay_url + relay_key → 自有服务器中转验证（公网推荐）
+    2) account.auth_api.enabled + base_url    → 沙箱直连 Magento（仅内网/本地可靠）
+    3) 其他                                   → 本地脱敏夹具
+    """
     try:
         auth = (load_config().get("account") or {}).get("auth_api") or {}
     except Exception:
         auth = {}
+    if auth.get("relay_url") and auth.get("relay_key"):
+        return RelayProvider(
+            relay_url=str(auth["relay_url"]),
+            relay_key=str(auth["relay_key"]),
+            origin_ip=auth.get("relay_origin_ip"),
+            timeout=int(auth.get("relay_timeout") or 10),
+            default_plan=str(auth.get("default_plan") or "standard"),
+            group_plan_map=auth.get("group_plan_map") or {},
+        )
     if auth.get("enabled") and auth.get("base_url"):
         return MagentoRestProvider(
             base_url=str(auth["base_url"]),

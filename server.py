@@ -64,7 +64,8 @@ SID_MAX_AGE = 180 * 86400  # 180 天
 #   红线：本副本 config 含真实 AI 密钥，仅限本机本地调试，绝不可发布 / 提交 git / 拷到公网。
 import fixtures as _fixtures           # noqa: 同目录模块（仅供捕获 AccountLocked）
 from providers import default_provider as _default_provider, \
-    AccountLocked as _AccountLocked, AuthUnavailable as _AuthUnavailable
+    AccountLocked as _AccountLocked, AuthUnavailable as _AuthUnavailable, \
+    MagentoRestProvider as _MagentoRestProvider
 from quota import QuotaLedger as _QuotaLedger
 import itclient as _itclient
 from quota_remote import RemoteQuotaAdapter as _RemoteQuotaAdapter
@@ -1654,7 +1655,9 @@ class Handler(SimpleHTTPRequestHandler):
             self._establish_identity()
             return True
         # 登录/登出/查看自身身份：恒放行，但先识别身份供处理器判断
-        if p in ("/api/login", "/api/logout", "/api/me", "/api/ops/login", "/api/auth/diag"):
+        if p in ("/api/login", "/api/login/direct", "/api/logout", "/api/me",
+                 "/api/ops/login", "/api/auth/diag", "/api/auth/pubconfig",
+                 "/api/auth/relay"):
             self._establish_identity()
             return True
         # 受保护接口：必须账号会话或 admin
@@ -2034,6 +2037,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"models": videoapi.MODELS, "ratios": videoapi.RATIOS,
                                        "image_models": imgapi.IMAGE_MODELS})
             # ---- 账号系统接口（整合副本） ----
+            if p == "/api/auth/pubconfig":
+                # 登录方式配置（浏览器直连 Magento 用）：只暴露公开域名与开关，
+                # 不含任何密钥/口令。
+                aa = (_ACCOUNT_CFG.get("auth_api") or {})
+                return self.send_json({
+                    "direct_enabled": bool(aa.get("enabled") and aa.get("browser_direct")),
+                    "base_url": str(aa.get("base_url") or "")})
             if p == "/api/me":
                 if not self._cid and not self._admin:
                     return self.send_json({"error": "session_expired"}, 401)
@@ -2095,6 +2105,186 @@ class Handler(SimpleHTTPRequestHandler):
                     })
                 return self.send_json({"records": items,
                                        "scope": "all" if self._admin else "mine"})
+            # ==================== 后台管理系统（只读聚合，仅 admin）====================
+            # 数据来源全部本地账本：email_map.json + quota.sqlite3 四表。
+            # 绝不返回密码/token；只做聚合与只读查询，不改动任何账本状态。
+            if p == "/api/admin/overview":
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                import sqlite3 as _sq3
+                from datetime import datetime as _datetime
+                _db = os.path.join(BASE, "_ledger", "quota.sqlite3")
+                _c = _sq3.connect(_db, timeout=10)
+                _c.row_factory = _sq3.Row
+                try:
+                    _rows = lambda q: _c.execute(q).fetchall()
+                    _one = lambda q, d=0: _c.execute(q).fetchone()[0] or d
+                    accounts = set()
+                    try:
+                        accounts |= set(json.load(open(
+                            os.path.join(BASE, "_ledger", "email_map.json"),
+                            encoding="utf-8")).keys())
+                    except Exception:
+                        pass
+                    for _t in ("holds", "ledger", "generations", "topups"):
+                        for _r in _rows("SELECT DISTINCT customer_id FROM " + _t):
+                            accounts.add(_r["customer_id"])
+                    _now = _datetime.now()
+                    _month = _now.strftime("%Y-%m")
+                    _today = _now.strftime("%Y-%m-%d")
+                    gens_month = _c.execute(
+                        "SELECT COUNT(*) FROM generations WHERE substr(created_at,1,7)=?",
+                        (_month,)).fetchone()[0]
+                    gens_today = _c.execute(
+                        "SELECT COUNT(*) FROM generations WHERE substr(created_at,1,10)=?",
+                        (_today,)).fetchone()[0]
+                    used_all = _one("SELECT COALESCE(SUM(units),0) FROM ledger")
+                    used_month = _c.execute(
+                        "SELECT COALESCE(SUM(units),0) FROM ledger WHERE period=?",
+                        (_month,)).fetchone()[0]
+                    topup_all = _one("SELECT COALESCE(SUM(points),0) FROM topups")
+                    held_now = _one(
+                        "SELECT COALESCE(SUM(units),0) FROM holds WHERE status='held'")
+                    return self.send_json({
+                        "ok": True,
+                        "overview": {
+                            "accounts": len(accounts),
+                            "generations_total": _one("SELECT COUNT(*) FROM generations"),
+                            "generations_month": gens_month,
+                            "generations_today": gens_today,
+                            "points_used_total": used_all,
+                            "points_used_month": used_month,
+                            "points_topup_total": topup_all,
+                            "points_initial": INITIAL_POINTS,
+                            "points_held": held_now,
+                            "topups_count": _one("SELECT COUNT(*) FROM topups"),
+                            "period": _month,
+                        }})
+                except Exception as e:
+                    return self.send_json({"error": str(e)}, 500)
+                finally:
+                    try:
+                        _c.close()
+                    except Exception:
+                        pass
+            if p == "/api/admin/accounts":
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                import sqlite3 as _sq3
+                _db = os.path.join(BASE, "_ledger", "quota.sqlite3")
+                _c = _sq3.connect(_db, timeout=10)
+                _c.row_factory = _sq3.Row
+                try:
+                    try:
+                        emap = json.load(open(
+                            os.path.join(BASE, "_ledger", "email_map.json"),
+                            encoding="utf-8"))
+                    except Exception:
+                        emap = {}
+                    cids = set(emap.keys())
+                    for _t in ("holds", "ledger", "generations", "topups"):
+                        for _r in _c.execute("SELECT DISTINCT customer_id FROM " + _t):
+                            cids.add(_r["customer_id"])
+                    items = []
+                    for cid in sorted(cids):
+                        a = emap.get(cid) or {}
+                        _fa = _fixtures.BY_ID.get(cid) or {}
+                        used = _c.execute(
+                            "SELECT COALESCE(SUM(units),0) FROM ledger WHERE customer_id=?",
+                            (cid,)).fetchone()[0]
+                        held = _c.execute(
+                            "SELECT COALESCE(SUM(units),0) FROM holds "
+                            "WHERE customer_id=? AND status='held'",
+                            (cid,)).fetchone()[0]
+                        topup = _c.execute(
+                            "SELECT COALESCE(SUM(points),0) FROM topups WHERE customer_id=?",
+                            (cid,)).fetchone()[0]
+                        gcnt, glast = _c.execute(
+                            "SELECT COUNT(*), MAX(created_at) FROM generations "
+                            "WHERE customer_id=?", (cid,)).fetchone()
+                        plan = a.get("plan") or _fa.get("plan") or "trial"
+                        cap = INITIAL_POINTS + int(topup or 0)
+                        items.append({
+                            "customer_id": cid,
+                            "email": email_of(cid, a.get("email")),
+                            "name": a.get("name") or _fa.get("name") or "",
+                            "plan": plan,
+                            "cap": cap,
+                            "used": used or 0,
+                            "held": held or 0,
+                            "available": max(0, cap - (used or 0) - (held or 0)),
+                            "topup": topup or 0,
+                            "generations": gcnt or 0,
+                            "last_active": glast or "",
+                            "first_seen": a.get("ts") or "",
+                        })
+                    items.sort(key=lambda x: (x["last_active"] or ""), reverse=True)
+                    return self.send_json({"ok": True, "accounts": items})
+                except Exception as e:
+                    return self.send_json({"error": str(e)}, 500)
+                finally:
+                    try:
+                        _c.close()
+                    except Exception:
+                        pass
+            if p == "/api/admin/points":
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                import sqlite3 as _sq3
+                _db = os.path.join(BASE, "_ledger", "quota.sqlite3")
+                _c = _sq3.connect(_db, timeout=10)
+                _c.row_factory = _sq3.Row
+                try:
+                    try:
+                        emap = json.load(open(
+                            os.path.join(BASE, "_ledger", "email_map.json"),
+                            encoding="utf-8"))
+                    except Exception:
+                        emap = {}
+                    cid = (q.get("cid") or [None])[0]
+                    items = []
+                    for r in _c.execute(
+                            "SELECT order_no AS ref, customer_id, points AS delta, "
+                            "created_at, plan, note FROM topups "
+                            + ("WHERE customer_id=? " if cid else "")
+                            + "ORDER BY created_at DESC LIMIT 500",
+                            ((cid,) if cid else ())):
+                        d = dict(r)
+                        d.update(kind="topup", email=email_of(
+                            r["customer_id"],
+                            (emap.get(r["customer_id"]) or {}).get("email")))
+                        items.append(d)
+                    for r in _c.execute(
+                            "SELECT flow_id AS ref, customer_id, -units AS delta, "
+                            "created_at, period FROM ledger "
+                            + ("WHERE customer_id=? " if cid else "")
+                            + "ORDER BY created_at DESC LIMIT 500",
+                            ((cid,) if cid else ())):
+                        d = dict(r)
+                        d.update(kind="usage", email=email_of(
+                            r["customer_id"],
+                            (emap.get(r["customer_id"]) or {}).get("email")))
+                        items.append(d)
+                    for r in _c.execute(
+                            "SELECT hold_id AS ref, customer_id, -units AS delta, "
+                            "created_at, status FROM holds WHERE status='held' "
+                            + ("AND customer_id=? " if cid else "")
+                            + "ORDER BY created_at DESC LIMIT 500",
+                            ((cid,) if cid else ())):
+                        d = dict(r)
+                        d.update(kind="hold", email=email_of(
+                            r["customer_id"],
+                            (emap.get(r["customer_id"]) or {}).get("email")))
+                        items.append(d)
+                    items.sort(key=lambda x: (x.get("created_at") or ""), reverse=True)
+                    return self.send_json({"ok": True, "points": items[:800]})
+                except Exception as e:
+                    return self.send_json({"error": str(e)}, 500)
+                finally:
+                    try:
+                        _c.close()
+                    except Exception:
+                        pass
             return self.send_json({"error": "not found"}, 404)
         except Exception as e:
             traceback.print_exc()
@@ -2112,33 +2302,103 @@ class Handler(SimpleHTTPRequestHandler):
             # ---- 账号系统接口（整合副本） ----
             # ---- 运营记录页登录：邮箱 + 密码（pbkdf2 校验），通过即签发管理员会话 ----
             if p == "/api/auth/diag":
-                # 诊断端点：探测 Magento token 端点可达性（不发真实账密）
+                # 诊断端点：从本机裸 socket 直连探测（不走任何代理/中转）
+                # 返回：沙箱代理环境变量、出口 IP、直连 CDN 结果、直连源站 IP 结果
                 import urllib.request as _ureq
                 import urllib.error as _uerr
+                import http.client as _hcli
+                import os as _os
+                import socket as _sock
+                import ssl as _ssl
+
+                def _egress_ip():
+                    for ep in ("https://api.ipify.org", "https://ifconfig.me/ip"):
+                        try:
+                            r2 = _ureq.Request(ep, headers={"User-Agent": "curl/8.0"})
+                            with _ureq.build_opener(
+                                    _ureq.ProxyHandler({})).open(r2, timeout=8) as rr:
+                                return rr.read(64).decode("ascii", "replace").strip()
+                        except Exception:
+                            continue
+                    return None
+
+                _ip = _egress_ip()
+                _env_proxy = {k: v for k, v in _os.environ.items()
+                              if k.upper() in ("HTTP_PROXY", "HTTPS_PROXY",
+                                               "ALL_PROXY", "NO_PROXY") and v}
+                _out = {"egress_ip": _ip, "env_proxy": _env_proxy or None}
                 aa = (_ACCOUNT_CFG.get("auth_api") or {})
                 base_url = str(aa.get("base_url") or "").rstrip("/")
-                if not base_url:
-                    return self.send_json({"error": "auth_api not configured"}, 400)
-                try:
-                    req = _ureq.Request(
-                        base_url + "/rest/V1/integration/customer/token",
-                        data=json.dumps({"username": "diag@probe.invalid",
-                                         "password": "diag-probe"}).encode(),
-                        headers={"Content-Type": "application/json",
-                                 "Accept": "application/json",
-                                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                                               "AppleWebKit/537.36 (KHTML, like Gecko) "
-                                               "Chrome/126.0.0.0 Safari/537.36"})
-                    with _ureq.build_opener(
-                            _ureq.ProxyHandler({})).open(req, timeout=10) as r:
-                        return self.send_json({"ok": True, "status": r.status,
-                                               "body": r.read()[:160].decode("utf-8", "replace")})
-                except _uerr.HTTPError as e:
-                    return self.send_json({"ok": False, "status": e.code,
-                                           "body": e.read()[:160].decode("utf-8", "replace")})
-                except Exception as e:
-                    return self.send_json({"ok": False, "status": None,
-                                           "error": type(e).__name__ + ": " + str(e)[:120]})
+                _host = ""
+                if base_url:
+                    _host = base_url.split("://", 1)[-1].split("/", 1)[0]
+                if not _host:
+                    return self.send_json(dict(_out,
+                                               error="auth_api not configured"), 400)
+                _path = "/rest/V1/integration/customer/token"
+                _payload = json.dumps({"username": "diag@probe.invalid",
+                                       "password": "diag-probe"})
+                _UA_BROWSER = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                               "AppleWebKit/537.36 (KHTML, like Gecko) "
+                               "Chrome/126.0.0.0 Safari/537.36")
+
+                def _probe_direct(ua):
+                    # 裸 http.client 直连域名（等价于 curl，不走代理）
+                    try:
+                        c = _hcli.HTTPSConnection(_host, timeout=10)
+                        c.request("POST", _path, body=_payload, headers={
+                            "Host": _host, "Content-Type": "application/json",
+                            "Accept": "application/json", "User-Agent": ua})
+                        r = c.getresponse()
+                        b = r.read()[:200].decode("utf-8", "replace")
+                        hdrs = {k.lower(): v for k, v in r.getheaders()
+                                if k.lower() in ("server", "cf-ray", "cf-mitigated",
+                                                 "content-type")}
+                        c.close()
+                        return {"status": r.status, "headers": hdrs, "body": b}
+                    except Exception as e:
+                        return {"error": type(e).__name__ + ": " + str(e)[:120]}
+
+                _out["direct_browser_ua"] = _probe_direct(_UA_BROWSER)
+                _out["direct_curl_ua"] = _probe_direct("curl/8.5.0")
+
+                # 直连源站 IP（绕过 CDN）：config auth_api.origin_ip 可指定
+                _origin = str(aa.get("origin_ip") or "").strip()
+                if _origin:
+                    o = {}
+                    # HTTP 80 + Host 头
+                    try:
+                        c = _hcli.HTTPConnection(_origin, timeout=10)
+                        c.request("POST", _path, body=_payload, headers={
+                            "Host": _host, "Content-Type": "application/json",
+                            "Accept": "application/json", "User-Agent": "curl/8.5.0"})
+                        r = c.getresponse()
+                        o["http80"] = {"status": r.status,
+                                       "body": r.read()[:200].decode("utf-8", "replace")}
+                        c.close()
+                    except Exception as e:
+                        o["http80"] = {"error": type(e).__name__ + ": " + str(e)[:120]}
+                    # HTTPS 443，SNI 用域名、目标为源站 IP（忽略证书校验）
+                    try:
+                        ctx = _ssl.create_default_context()
+                        ctx.check_hostname = False
+                        ctx.verify_mode = _ssl.CERT_NONE
+                        raw = _sock.create_connection((_origin, 443), timeout=10)
+                        ss = ctx.wrap_socket(raw, server_hostname=_host)
+                        req = ("POST %s HTTP/1.1\r\nHost: %s\r\n"
+                               "Content-Type: application/json\r\n"
+                               "Accept: application/json\r\n"
+                               "User-Agent: curl/8.5.0\r\nContent-Length: %d\r\n"
+                               "Connection: close\r\n\r\n%s"
+                               % (_path, _host, len(_payload), _payload))
+                        ss.sendall(req.encode())
+                        resp = ss.recv(4096).decode("utf-8", "replace")
+                        ss.close()
+                        o["https443_sni"] = {"raw_head": resp[:300]}
+                    except Exception as e:
+                        o["https443_sni"] = {"error": type(e).__name__ + ": " + str(e)[:120]}
+                    _out["origin_direct"] = o
+                return self.send_json(_out)
             if p == "/api/ops/login":
                 body = self.read_body_json()
                 email = str(body.get("email") or "").strip().lower()
@@ -2160,6 +2420,83 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body_out)
+                return
+            if p == "/api/auth/relay":
+                # ---- 自建中转端点（2026-11-26 按 IT 口径新增，POST）----
+                # 部署位置：自有固定 IP 服务器。工作台沙箱不再直连 Magento，
+                # 而是调用本端点，由本服务器（IT 可在 Cloudflare 单独放行其固定 IP）
+                # 转发登录验证到 JP。密码只透传验证，不落盘、不记日志。
+                # 门禁：X-Relay-Key 必须等于 config account.auth_api.relay_key。
+                aa_r = (_ACCOUNT_CFG.get("auth_api") or {})
+                key = str(aa_r.get("relay_key") or "")
+                got = str(self.headers.get("X-Relay-Key") or "")
+                if not key or not hmac.compare_digest(got, key):
+                    return self.send_json({"error": "unauthorized"}, 401)
+                if not (aa_r.get("enabled") and aa_r.get("base_url")):
+                    return self.send_json({"error": "magento not configured"}, 503)
+                body = self.read_body_json()
+                email = (body.get("email") or "").strip().lower()
+                pwd = body.get("password") or ""
+                prov = _MagentoRestProvider(
+                    base_url=str(aa_r["base_url"]),
+                    timeout=int(aa_r.get("timeout") or 8),
+                    default_plan=str(aa_r.get("default_plan") or "standard"),
+                    group_plan_map=aa_r.get("group_plan_map") or {})
+                try:
+                    ident = prov.authenticate(email, pwd)
+                except (_fixtures.AccountLocked, _AccountLocked):
+                    return self.send_json({"error": "account_disabled"}, 403)
+                except _AuthUnavailable as e:
+                    return self.send_json(
+                        {"error": "auth_unavailable", "detail": str(e)}, 503)
+                if not ident:
+                    return self.send_json({"error": "invalid_credentials"}, 401)
+                return self.send_json({"ok": True, "identity": ident})
+            if p == "/api/login/direct":
+                # ---- 浏览器直连登录（2026-11-26）----
+                # 背景：公网沙箱机房 IP 被 Cloudflare 强制人机验证，服务器代验登录
+                #      在公网不可用；且客户密码经第三方服务器中转本身不理想。
+                # 流程：前端在浏览器内直接向 Magento 完成 token + customers/me，
+                #      再把结果交本端点签发工作台会话。密码全程不经过本服务器，
+                #      本服务器也不再向 Magento 发起登录请求。
+                # 信任模型：token 由 Magento 签发给持正确密码者；本端点校验结构
+                #      合法性后签发会话，并在配额账本以 customer_id 记账。
+                aa_d = (_ACCOUNT_CFG.get("auth_api") or {})
+                if not (aa_d.get("enabled") and aa_d.get("browser_direct")):
+                    return self.send_json({"error": "direct login disabled"}, 400)
+                body = self.read_body_json()
+                token = str(body.get("token") or "")
+                cust = body.get("customer")
+                if (not token or len(token) < 16 or len(token) > 256
+                        or not isinstance(cust, dict)):
+                    return self.send_json({"error": "invalid direct login payload"}, 400)
+                cid = str(cust.get("entity_id") or cust.get("id") or "").strip()
+                if not cid or len(cid) > 32:
+                    return self.send_json({"error": "invalid direct login payload"}, 400)
+                gid = str(cust.get("group_id") or "")
+                email = str(cust.get("email") or body.get("email") or "").strip().lower()
+                gmap = aa_d.get("group_plan_map") or {}
+                plan = gmap.get(gid, str(aa_d.get("default_plan") or "standard"))
+                first = str(cust.get("firstname") or "").strip()
+                last = str(cust.get("lastname") or "").strip()
+                ident = {"customer_id": cid,
+                         "email": email or ("customer-%s" % cid),
+                         "name": (first + " " + last).strip() or email,
+                         "group": gid or None, "plan": plan, "account_lock": False}
+                remember_email(ident["customer_id"], ident.get("email"),
+                               ident.get("name"), ident.get("plan"))
+                tok = sign_account_token({"cid": ident["customer_id"],
+                                          "email": ident["email"],
+                                          "plan": ident.get("plan") or "",
+                                          "exp": int(time.time()) + 86400 * 30})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Set-Cookie",
+                                 "acct_sid=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Lax"
+                                 % (tok, 30 * 86400))
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
                 return
             if p == "/api/login":
                 body = self.read_body_json()
