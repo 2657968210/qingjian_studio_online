@@ -1927,6 +1927,7 @@ class Handler(SimpleHTTPRequestHandler):
                 # 模版封面 mp4 走这里：必须是 video/mp4。以前一律 octet-stream，
                 # Chrome 勉强能播、Safari/内嵌浏览器会直接拒绝加载。
                 ct = {"css": "text/css", "js": "application/javascript", "json": "application/json",
+                      "html": "text/html", "htm": "text/html",
                       "mp4": "video/mp4", "webm": "video/webm", "m4v": "video/mp4",
                       "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
                       "webp": "image/webp", "gif": "image/gif", "svg": "image/svg+xml",
@@ -2421,6 +2422,83 @@ class Handler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body_out)
                 return
+            # ==================== 后台赠送积分（写操作，仅 admin 会话）====================
+            # 口径：累加流水——赠送 = QUOTA.topup() 写一条正向 topups 记录，
+            # 额度 = 初始200 + topups 累计。只收正整数，不改写历史。
+            # 幂等：每笔生成唯一 order_no（GIFT-...），重复请求不会重复加分。
+            # 鉴权：guard() 已要求登录；此处再校验 admin 会话，非 admin 403。
+            if p in ("/api/admin/grant", "/api/admin/grant/batch"):
+                if not self._is_admin():
+                    return self.send_json({"error": "forbidden"}, 403)
+                import random as _rnd
+                import datetime as _dt
+                try:
+                    _b = self.read_body_json()
+                except Exception:
+                    return self.send_json({"error": "bad_json"}, 400)
+                _note_extra = str(_b.get("note") or "").strip()[:120]
+                _operator = "ops" if self._auth_method == "admin" else "admin"
+                _stamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                _note = "后台赠送 by %s @ %s%s" % (
+                    _operator, _stamp, (" | " + _note_extra) if _note_extra else "")
+
+                def _grant_one(_cid, _pts):
+                    _cid = str(_cid or "").strip()
+                    try:
+                        _pts = int(_pts)
+                    except (TypeError, ValueError):
+                        return None, "bad_points", "积分必须是正整数"
+                    if not _cid:
+                        return None, "missing_customer", "缺少客户标识"
+                    if _pts <= 0:
+                        return None, "nonpositive_points", "积分必须大于 0"
+                    if _pts > 1000000:
+                        return None, "too_large", "单次赠送不能超过 1000000"
+                    _order = "GIFT-%s-%s-%06d" % (
+                        _dt.datetime.now().strftime("%Y%m%d%H%M%S"),
+                        _cid[:12].replace("/", "_"),
+                        _rnd.randint(0, 999999))
+                    _ok, _detail, _idem = QUOTA.topup(
+                        _cid, _order, _pts, plan="gift", note=_note)
+                    if not _ok:
+                        return None, "write_failed", str(_detail)
+                    return {"customer_id": _cid, "points": _pts,
+                            "order_no": _order, "available": (
+                                INITIAL_POINTS + int(QUOTA.topup_total(_cid) or 0))}, None, None
+
+                if p == "/api/admin/grant":
+                    _cid = _b.get("customer_id") or _b.get("cid")
+                    _res, _code, _msg = _grant_one(_cid, _b.get("points"))
+                    if _res is None:
+                        return self.send_json({"error": _code, "message": _msg}, 400)
+                    return self.send_json({"ok": True, "grant": _res})
+                # batch: {items:[{customer_id,points},...]} 或 {customer_ids:[...],points:N}
+                _items = _b.get("items")
+                if not isinstance(_items, list):
+                    _ids = _b.get("customer_ids") or []
+                    _pts_each = _b.get("points")
+                    _items = [{"customer_id": _c, "points": _pts_each} for _c in _ids]
+                if not isinstance(_items, list) or not _items:
+                    return self.send_json({"error": "empty_batch",
+                                           "message": "没有可赠送的客户"}, 400)
+                if len(_items) > 500:
+                    return self.send_json({"error": "too_many",
+                                           "message": "单次最多 500 个客户"}, 400)
+                _done, _failed = [], []
+                for _it in _items:
+                    if not isinstance(_it, dict):
+                        _failed.append({"customer_id": "", "reason": "bad_item"})
+                        continue
+                    _res, _code, _msg = _grant_one(
+                        _it.get("customer_id") or _it.get("cid"), _it.get("points"))
+                    if _res is None:
+                        _failed.append({"customer_id": _it.get("customer_id"),
+                                        "reason": _code, "message": _msg})
+                    else:
+                        _done.append(_res)
+                return self.send_json({"ok": True, "granted": len(_done),
+                                       "failed": len(_failed),
+                                       "results": _done, "errors": _failed})
             if p == "/api/auth/relay":
                 # ---- 自建中转端点（2026-11-26 按 IT 口径新增，POST）----
                 # 部署位置：自有固定 IP 服务器。工作台沙箱不再直连 Magento，

@@ -106,6 +106,44 @@
     align-items:center;padding:12px}.side .brand{border:none;margin:0;padding:0 14px}
     .nav{display:flex;padding:0;overflow:auto}.nav a{white-space:nowrap;margin:0}
     .side .foot{display:none}.main{margin-left:0;padding:20px}}
+
+  /* 赠送积分 */
+  .chk{width:15px;height:15px;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
+  .btn-mini{padding:4px 10px;border:1px solid var(--line-2);border-radius:7px;background:var(--surface);
+    color:var(--accent);font-size:12px;font-weight:600}
+  .btn-mini:hover{background:var(--accent-soft);border-color:var(--accent)}
+  .btn-grant{padding:8px 16px;border:1px solid var(--ok);border-radius:8px;background:var(--ok);
+    color:#fff;font-size:13px;font-weight:600}
+  .btn-grant:hover{filter:brightness(.95)}
+  .btn-grant:disabled{opacity:.5;cursor:default}
+  .grant-bar{display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 20px;
+    background:var(--accent-soft);border-bottom:1px solid var(--line)}
+  .grant-bar.on{display:flex}
+  .grant-bar input{padding:7px 11px;border:1px solid var(--line-2);border-radius:8px;
+    background:var(--surface);color:var(--ink);font-size:13px;outline:none}
+  .grant-bar input:focus{border-color:var(--accent)}
+  .grant-bar .sel{color:var(--accent);font-weight:600;font-size:13px}
+  .grant-bar .sp{flex:1}
+
+  /* 确认弹窗 */
+  #modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
+    background:rgba(34,31,27,.4);padding:20px}
+  #modal.on{display:flex}
+  .modal-card{width:100%;max-width:400px;background:var(--surface);border:1px solid var(--line);
+    border-radius:14px;padding:26px 28px;box-shadow:0 14px 40px rgba(34,31,27,.16)}
+  .modal-card h3{font-size:17px;font-weight:600;margin:0 0 12px}
+  .modal-card .desc{color:var(--ink-2);font-size:13px;line-height:1.8;margin-bottom:18px}
+  .modal-card .field input{width:100%;padding:10px 12px;border:1px solid var(--line-2);border-radius:8px;
+    background:var(--surface);color:var(--ink);font-size:14px;outline:none}
+  .modal-card .field input:focus{border-color:var(--accent)}
+  .modal-card .warnbox{margin-top:14px;padding:10px 12px;border-radius:8px;background:var(--gold-soft);
+    color:var(--gold);font-size:12.5px;line-height:1.7}
+  .modal-card .acts{display:flex;gap:10px;margin-top:20px}
+  .modal-card .acts button{flex:1;padding:10px;border-radius:8px;font-size:13px;font-weight:600}
+  .modal-card .cancel{border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2)}
+  .modal-card .confirm{border:1px solid var(--ok);background:var(--ok);color:#fff}
+  .modal-card .confirm:disabled{opacity:.5;cursor:default}
+  .modal-msg{display:none;margin-top:12px;font-size:12.5px;color:var(--warn)}
 </style>
 </head>
 <body>
@@ -172,10 +210,19 @@
         <button class="btn" data-refresh>刷新</button></div>
       <div class="panel"><div class="ph"><h3>客户列表</h3><div class="sp"></div>
         <span class="hint" id="accCount">—</span></div>
+        <div class="grant-bar" id="grantBar">
+          <span class="sel" id="grantSel">已选 0 个客户</span>
+          <input id="grantPoints" type="number" min="1" step="1" placeholder="赠送积分" style="width:110px">
+          <input id="grantNote" type="text" placeholder="备注（可选）" style="width:200px">
+          <button class="btn-grant" id="grantBatchBtn" type="button">批量赠送</button>
+          <span class="sp"></span>
+          <button class="btn" id="grantClearBtn" type="button">取消选择</button>
+        </div>
         <table><thead><tr>
+          <th style="width:34px"><input type="checkbox" class="chk" id="accAll" title="全选"></th>
           <th>客户</th><th>套餐</th><th>总额度</th><th>已用</th><th>可用</th>
-          <th>充值</th><th>生成数</th><th>最近活动</th>
-        </tr></thead><tbody id="accRows"><tr><td colspan="8" class="empty">加载中…</td></tr></tbody></table>
+          <th>充值</th><th>生成数</th><th>最近活动</th><th style="width:70px">操作</th>
+        </tr></thead><tbody id="accRows"><tr><td colspan="10" class="empty">加载中…</td></tr></tbody></table>
       </div>
     </section>
 
@@ -205,6 +252,24 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- 赠送确认弹窗 -->
+<div id="modal">
+  <div class="modal-card">
+    <h3 id="mdTitle">赠送积分</h3>
+    <div class="desc" id="mdDesc"></div>
+    <div class="field"><label for="mdPoints" style="display:block;color:var(--ink-2);font-size:12.5px;margin-bottom:6px">赠送积分（正整数）</label>
+      <input id="mdPoints" type="number" min="1" step="1" placeholder="例如 100"></div>
+    <div class="field" style="margin-top:12px"><label for="mdNote" style="display:block;color:var(--ink-2);font-size:12.5px;margin-bottom:6px">备注（可选，会记入账本）</label>
+      <input id="mdNote" type="text" placeholder="例如 活动赠送 / 客诉补偿"></div>
+    <div class="warnbox" id="mdWarn">赠送为累加流水，写入后不可撤销；请确认客户与积分无误。</div>
+    <div class="modal-msg" id="mdMsg"></div>
+    <div class="acts">
+      <button class="cancel" id="mdCancel" type="button">取消</button>
+      <button class="confirm" id="mdConfirm" type="button">确认赠送</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -276,6 +341,80 @@
       $("ovHeld").textContent=o.points_held+" 点";
     });
   }
+  // ===== 赠送积分（写操作）=====
+  var selected = new Set();          // 勾选的客户 cid
+  var grantRows = [];                // 当前列表，供全选/单选回填
+  var pending = null;                // 弹窗待提交 {mode,items}
+
+  function syncGrantBar(){
+    var n=selected.size;
+    $("grantSel").textContent="已选 "+n+" 个客户";
+    $("grantBar").classList.toggle("on", n>0);
+    var all=$("accAll"); if(all) all.checked = (grantRows.length>0 && grantRows.every(function(x){return selected.has(x.customer_id);}));
+  }
+  function bindGrantRows(){
+    document.querySelectorAll(".acc-chk").forEach(function(c){
+      c.addEventListener("change",function(){
+        if(c.checked) selected.add(c.getAttribute("data-cid"));
+        else selected.delete(c.getAttribute("data-cid"));
+        syncGrantBar();
+      });
+    });
+    document.querySelectorAll("[data-grant-one]").forEach(function(b){
+      b.addEventListener("click",function(){
+        var cid=b.getAttribute("data-grant-one"), email=b.getAttribute("data-email");
+        openModal("single",[{customer_id:cid,email:email}]);
+      });
+    });
+  }
+  function openModal(mode,items){
+    pending={mode:mode,items:items};
+    var names=items.map(function(x){return x.email||x.customer_id;});
+    var who = names.length===1 ? esc(names[0]) : (names.length+" 个客户：" + esc(names.slice(0,3).join("、")) + (names.length>3?" 等":""));
+    $("mdDesc").innerHTML = "赠送对象：<b>"+who+"</b><br>赠送后额度立即增加，并在积分记录中留痕。";
+    $("mdPoints").value=""; $("mdNote").value=""; $("mdMsg").style.display="none";
+    $("mdConfirm").disabled=false; $("mdConfirm").textContent="确认赠送";
+    $("modal").classList.add("on");
+    setTimeout(function(){ $("mdPoints").focus(); },50);
+  }
+  function closeModal(){ $("modal").classList.remove("on"); pending=null; }
+  function submitGrant(){
+    if(!pending) return;
+    var pts=$("mdPoints").value.trim();
+    if(!/^\d+$/.test(pts) || parseInt(pts,10)<=0){
+      $("mdMsg").textContent="请输入正整数积分"; $("mdMsg").style.display="block"; return;
+    }
+    var note=$("mdNote").value.trim();
+    var isBatch=pending.mode==="batch";
+    var url=isBatch?"/api/admin/grant/batch":"/api/admin/grant";
+    var body=isBatch
+      ? {items:pending.items.map(function(x){return {customer_id:x.customer_id,points:parseInt(pts,10)};}),note:note}
+      : {customer_id:pending.items[0].customer_id,points:parseInt(pts,10),note:note};
+    $("mdConfirm").disabled=true; $("mdConfirm").textContent="提交中…";
+    $("mdMsg").style.display="none";
+    fetch(HOST+withSC(url),{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+      .then(function(res){
+        if(!res.ok || res.j.error){ throw new Error((res.j && (res.j.message||res.j.error))||"赠送失败"); }
+        closeModal();
+        var ok=isBatch?res.j.granted:1;
+        selected.clear(); syncGrantBar();
+        showToast("已成功赠送 "+ok+" 笔，共 "+(parseInt(pts,10)*ok)+" 点");
+        load();
+      })
+      .catch(function(e){ $("mdMsg").textContent=e.message||"网络错误"; $("mdMsg").style.display="block";
+        $("mdConfirm").disabled=false; $("mdConfirm").textContent="确认赠送"; });
+  }
+  function showToast(msg){
+    var t=document.createElement("div");
+    t.textContent=msg;
+    t.style.cssText="position:fixed;right:24px;bottom:24px;z-index:90;background:var(--ok);color:#fff;"+
+      "padding:13px 20px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 8px 26px rgba(34,31,27,.18)";
+    document.body.appendChild(t);
+    setTimeout(function(){ if(t.parentNode) t.parentNode.removeChild(t); },3200);
+  }
+
   function loadAccounts(){
     var f=$("accFilter").value.trim().toLowerCase();
     return api("/api/admin/accounts").then(function(j){
@@ -283,11 +422,14 @@
       var show=f?list.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
         (x.customer_id||"").toLowerCase().indexOf(f)>=0; }):list;
       $("accCount").textContent=show.length+" / "+list.length+" 个账户";
-      if(!show.length){ $("accRows").innerHTML='<tr><td colspan="8" class="empty">无匹配账户</td></tr>'; return; }
+      grantRows=show.slice();
+      if(!show.length){ $("accRows").innerHTML='<tr><td colspan="10" class="empty">无匹配账户</td></tr>'; syncGrantBar(); return; }
       $("accRows").innerHTML=show.map(function(x){
         var pct=x.cap?Math.min(100,Math.round((x.used+x.held)/x.cap*100)):0;
         var low=pct>=80;
+        var checked=selected.has(x.customer_id)?" checked":"";
         return '<tr>'+
+          '<td><input type="checkbox" class="chk acc-chk" data-cid="'+esc(x.customer_id)+'"'+checked+'></td>'+
           '<td><b>'+esc(x.email||x.customer_id)+'</b><br><span class="mono">'+esc(x.customer_id)+'</span>'+
             (x.name?'<br><span class="muted">'+esc(x.name)+'</span>':'')+'</td>'+
           '<td><span class="pill plan">'+esc(x.plan)+'</span></td>'+
@@ -298,7 +440,9 @@
           '<td class="mono">'+esc(x.topup)+'</td>'+
           '<td class="mono">'+esc(x.generations)+'</td>'+
           '<td class="mono">'+fmt(x.last_active)+'</td>'+
+          '<td><button class="btn-mini" data-grant-one="'+esc(x.customer_id)+'" data-email="'+esc(x.email||x.customer_id)+'" type="button">赠送</button></td>'+
         '</tr>'; }).join("");
+      bindGrantRows(); syncGrantBar();
     });
   }
   function loadPoints(){
@@ -312,7 +456,8 @@
           k==="hold"?'<span class="pill hold">预占</span>':'<span class="pill out">消耗</span>';
         var d=Number(x.delta||0);
         var delta='<b style="color:'+(d>0?"var(--ok)":"var(--warn)")+'">'+(d>0?"+":"")+d+'</b>';
-        var note=k==="topup"?("订单 "+esc(x.order_no||x.ref)+(x.plan?" · "+esc(x.plan):"")):
+        var note=k==="topup"?((x.note?esc(String(x.note).slice(0,70)):("订单 "+esc(x.ref)))+
+            (x.plan==="gift"?" · 赠送":(x.plan?" · "+esc(x.plan):""))):
           k==="hold"?("生成中 · "+esc(x.status||"")):("账期 "+esc(x.period||""));
         return '<tr><td class="mono">'+fmt(x.created_at)+'</td>'+
           '<td>'+esc(x.email||x.customer_id)+'<br><span class="mono">'+esc(x.customer_id)+'</span></td>'+
@@ -355,6 +500,23 @@
   document.querySelectorAll("[data-refresh]").forEach(function(b){
     b.addEventListener("click",load); });
   $("accFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
+  // 赠送相关事件
+  $("accAll").addEventListener("change",function(){
+    if(this.checked) grantRows.forEach(function(x){ selected.add(x.customer_id); });
+    else grantRows.forEach(function(x){ selected.delete(x.customer_id); });
+    document.querySelectorAll(".acc-chk").forEach(function(c){ c.checked=this.checked; },this);
+    syncGrantBar();
+  });
+  $("grantClearBtn").addEventListener("click",function(){ selected.clear(); syncGrantBar(); load(); });
+  $("grantBatchBtn").addEventListener("click",function(){
+    var items=grantRows.filter(function(x){return selected.has(x.customer_id);});
+    if(!items.length){ showToast("请先勾选客户"); return; }
+    openModal("batch",items);
+  });
+  $("mdCancel").addEventListener("click",closeModal);
+  $("mdConfirm").addEventListener("click",submitGrant);
+  $("modal").addEventListener("click",function(e){ if(e.target===$("modal")) closeModal(); });
+  $("mdPoints").addEventListener("keydown",function(e){ if(e.key==="Enter") submitGrant(); });
   $("ptFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
   $("recFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
   $("loginBtn").addEventListener("click",doLogin);
