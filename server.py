@@ -2428,8 +2428,12 @@ class Handler(SimpleHTTPRequestHandler):
             # 幂等：每笔生成唯一 order_no（GIFT-...），重复请求不会重复加分。
             # 鉴权：guard() 已要求登录；此处再校验 admin 会话，非 admin 403。
             if p in ("/api/admin/grant", "/api/admin/grant/batch"):
-                if not self._is_admin():
-                    return self.send_json({"error": "forbidden"}, 403)
+                # 写操作必须来自后台登录会话（_auth_method="account"）。
+                # X-Studio-Key / Basic 密钥通道（"admin"）仅限本地调试与只读探测，
+                # 不具写权限——公网口径（2026-11-30 修复：密钥通道曾可直送积分）。
+                if not self._is_admin() or self._auth_method != "account":
+                    return self.send_json({"error": "forbidden",
+                                           "message": "赠送积分需要后台登录会话"}, 403)
                 import random as _rnd
                 import datetime as _dt
                 try:
@@ -2437,7 +2441,7 @@ class Handler(SimpleHTTPRequestHandler):
                 except Exception:
                     return self.send_json({"error": "bad_json"}, 400)
                 _note_extra = str(_b.get("note") or "").strip()[:120]
-                _operator = "ops" if self._auth_method == "admin" else "admin"
+                _operator = str(self._cid or "admin")
                 _stamp = _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 _note = "后台赠送 by %s @ %s%s" % (
                     _operator, _stamp, (" | " + _note_extra) if _note_extra else "")

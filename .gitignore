@@ -32,6 +32,9 @@ _make_fullpack.py
 # 本地启动辅助（非服务端组件，不进官方仓库）
 _open_browser.py
 启动管理后台.bat
+push_github.py
+set_token.py
+填写Token.bat
 _tmp/
 _archive/
 # 临时推送脚本（可能填入真实 token，不进仓库）
