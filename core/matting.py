@@ -9,8 +9,9 @@
   2) _seed_mask 多人合影：不再只取最大连通块（会把第二个人丢掉），保留
      面积 ≥ 最大块 10% 的所有块；人像路径填洞上限从 40% 收紧到 6%
      ——伴娘裙之间的背景缝隙不再被当「洞」补回来。
-  3) cutout 新增 person 参数：人像路径收边（1px 腐蚀去背景毛边）+ 稍宽
-     羽化，白描边描的是干净轮廓。
+  3) cutout 新增 person 参数：人像路径软边保留（第 10 版口径「人物保留
+     全一点，只修剪边边」——阈值 0.10 + 轮廓带 0.12 + 膨胀 2px 兜底，
+     不再腐蚀收边）。
 
 依赖只有 opencv（cv2.dnn），不需要 onnxruntime / torch。
 模型缺失、加载失败、推理异常一律返回 None，调用方回退 GrabCut。
@@ -19,6 +20,7 @@ import os
 import shutil
 import tempfile
 import threading
+import traceback
 
 import numpy as np
 import cv2
@@ -218,7 +220,10 @@ def _seed_mask(alpha, person=False):
         的根因）；6% 只补头发/花瓣间隙这类真实小洞。
     """
     h, w = alpha.shape
-    m = (alpha > 0.18).astype(np.uint8)
+    # person 阈值 0.10（第 10 版客户口径「人物保留全一点」）：头纱/发丝/
+    # 裙摆的 alpha 常在 0.05~0.15，0.18 会把整圈软边剪掉；0.10 保住全部
+    # 轮廓，外圈残余背景毛边交给 _soft_alpha 的轮廓带口径处理。
+    m = (alpha > (0.10 if person else 0.18)).astype(np.uint8)
     if m.sum() == 0:
         return None
     n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
@@ -237,7 +242,11 @@ def _seed_mask(alpha, person=False):
     k = max(9, int(min(h, w) * 0.025) | 1)
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE,
                          cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
-    hole_cap = 0.06 if person else 0.40
+    # 第 10 版：person 填洞上限 6%→12%。0.10 低阈值下手臂/身体间的缝隙
+    # 会连通外部背景（不算「洞」）或形成较大的体内暗区，6% 时补不上
+    # → 人物身上出「缺口」（客户口径「人物保留全一点」）；12% 只补人体
+    # 内部/贴近人体的口袋，人缝里的大块背景仍然不会整块填回。
+    hole_cap = 0.12 if person else 0.40
     nh, hl = cv2.connectedComponents((m == 0).astype(np.uint8), 4)
     for i in range(1, nh):
         mm = hl == i
@@ -267,7 +276,8 @@ def cutout(bgr, box=None, stroke=0, person=False):
         紧裁剪反而会把第二个人裁出画面；
       * _seed_mask 用多人口径（保留独立人物 + 填洞上限 6%：人缝背景不再
         被当「洞」补回，客户截图里「人缝带背景块」的根因就在这）；
-      * 掩膜 1px 腐蚀收边去背景毛边 + 稍宽羽化（发丝/裙摆过渡更柔）。
+      * 软边全保留（阈值 0.10 + 轮廓带 0.12），只把膨胀边界外的背景
+        毛边裁掉——人物完整，仅修边（第 10 版客户口径）。
     """
     if person:
         n = net()
@@ -280,6 +290,33 @@ def cutout(bgr, box=None, stroke=0, person=False):
         binm = _seed_mask(a, person=True)
         if binm is None:
             return None, 0.0
+        # ---- 第 10 版第二遍：放大主体区重推理 ----
+        # 白纱/浅色人物在全图里 alpha 极弱（白上白盲区，实测新娘整块
+        # alpha≈0 而草地反而 1.0），单次全图推理救不了。与产品路径同一
+        # 思路：先按第一遍掩膜的联合框裁剪放大，再推一遍——弱人物在
+        # 放大画面里占比变大，显著性模型就能拾起。两遍掩膜取并集。
+        try:
+            ys0, xs0 = np.where(binm > 0)
+            gx0, gx1 = int(xs0.min()), int(xs0.max())
+            gy0, gy1 = int(ys0.min()), int(ys0.max())
+            px = max(8, int((gx1 - gx0) * 0.08))
+            py = max(8, int((gy1 - gy0) * 0.08))
+            X0, X1 = max(0, gx0 - px), min(bgr.shape[1], gx1 + px)
+            Y0, Y1 = max(0, gy0 - py), min(bgr.shape[0], gy1 + py)
+            zoomed = ((X1 - X0) < bgr.shape[1] * 0.97 or
+                      (Y1 - Y0) < bgr.shape[0] * 0.97)
+            if zoomed and (X1 - X0) >= 96 and (Y1 - Y0) >= 96:
+                a2 = _forward(n, bgr[Y0:Y1, X0:X1], size=512)
+                m2 = _seed_mask(a2, person=True)
+                if m2 is not None:
+                    cur = float((binm[Y0:Y1, X0:X1] > 0).mean())
+                    new = float((m2 > 0).mean())
+                    if new > cur * 0.9 and new < 0.92:
+                        binm[Y0:Y1, X0:X1] = np.maximum(
+                            binm[Y0:Y1, X0:X1], m2)
+                        a[Y0:Y1, X0:X1] = np.maximum(a[Y0:Y1, X0:X1], a2)
+        except Exception:
+            traceback.print_exc()
         cov = float(binm.mean())
         if cov < 0.015 or cov > 0.92:
             return None, 0.0
@@ -323,20 +360,25 @@ def cutout(bgr, box=None, stroke=0, person=False):
 
 
 def _soft_alpha(a, binm, person=False):
-    """由原始 alpha + 实心掩膜合成软边 alpha（uint8 0..255）。"""
+    """由原始 alpha + 实心掩膜合成软边 alpha（uint8 0..255）。
+
+    第 10 版客户口径「人物保留全一点，只修剪边边」：人像路径不再腐蚀收边
+    （旧版 1px 腐蚀 + 0.30 轮廓带门槛会把发丝/头纱/裙摆削掉一圈），改为——
+      * 轮廓带门槛降到 0.12：alpha ≥0.12 的软边像素全部保留；
+      * 硬边界用 binm 膨胀 2px 兜底：软边最多向外多留 2px，超出部分
+        （背景毛边）仍然裁掉——即「只修剪边边」。
+    """
     if person:
-        # 收边：1px 腐蚀去掉轮廓外圈贴着的背景残边，再放宽羽化
-        er = cv2.erode(binm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), 1)
-        if er.sum() > binm.sum() * 0.55:     # 防止细瘦主体被腐蚀打散
-            binm = er
-        sig_band = 1.2
-    else:
-        sig_band = 1.0
+        keep = cv2.dilate(binm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)), 1)
+        band = np.clip((cv2.GaussianBlur(a, (0, 0), 1.2) - 0.12) / 0.30, 0, 1)
+        soft = np.maximum(band * 255.0, binm.astype(np.float32) * 250.0)
+        soft = np.clip(soft, 0, 255).astype(np.uint8)
+        soft[keep == 0] = 0
+        soft = cv2.GaussianBlur(soft, (0, 0), 0.7)   # 平滑阶梯锯齿
+        return soft
     # 软边：内部按掩膜补实，轮廓带用原始 alpha 做过渡
-    band = np.clip((cv2.GaussianBlur(a, (0, 0), sig_band) - 0.30) / 0.35, 0, 1)
+    band = np.clip((cv2.GaussianBlur(a, (0, 0), 1.0) - 0.30) / 0.35, 0, 1)
     soft = np.maximum(band * 255.0, binm.astype(np.float32) * 250.0)
     soft = np.clip(soft, 0, 255).astype(np.uint8)
     soft[binm == 0] = 0
-    if person:
-        soft = cv2.GaussianBlur(soft, (0, 0), 0.7)   # 平滑阶梯锯齿
     return soft
