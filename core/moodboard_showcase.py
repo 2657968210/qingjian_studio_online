@@ -948,7 +948,10 @@ def plan_shot_order(infos, count=None, force_hero=None, imgs=None):
         hero = max(pool, key=lambda i: (_subject_pri(infos[i]), proms[i], iso[i]))
     used = {hero}
 
-    # ---- 2) 贴纸源：人物 > 蛋糕 > 花艺 > 请柬；排除 hero 与近似重复 ----
+    # ---- 2) 贴纸源：只取识别到的 人物 > 蛋糕 > 花艺（2026-11-30 客户口径：
+    #         「只扣人或者蛋糕，或者手捧花」）；请柬纸品(2)与纯场景(0)一律
+    #         不做贴纸 —— 没有这三类主体就宁可不贴，绝不按上传顺序兜底抠图。
+    #         排除 hero 与近似重复。 ----
     sticker = None
     if n >= 6:      # 5 张时四格要占满，强出贴纸必然重复（客户硬性口径）
         h_hero = _img_hash(imgs[hero]) if imgs else None
@@ -956,7 +959,7 @@ def plan_shot_order(infos, count=None, force_hero=None, imgs=None):
                        key=lambda i: (_subject_pri(infos[i]), iso[i], proms[i]),
                        reverse=True)
         for i in cands:
-            if _subject_pri(infos[i]) <= 0:
+            if _subject_pri(infos[i]) < 3:   # <3 = 请柬/场景，直接出局（有序，后面更小）
                 break
             if imgs and _is_dup(_img_hash(imgs[i]), h_hero):
                 continue
@@ -1066,20 +1069,20 @@ def _alpha_hits_top(rgba, flat=0.35):
 
 def _pick_sticker(srcs, bgrs, sticker, sticker_src, prefer_path=None,
                   prefer_box=None, boxes=None, exclude=None, order=None,
-                  persons=None, kinds=None):
+                  persons=None, kinds=None, subject_rank=None):
     """选贴纸来源并返回 (rgba, path_used)。
 
-    2026-11-25 第 8 版重写：上一版 auto 兜底会在「优先图抠不出来」时扫全部
-    上传图取分数最高者，可能扫回四格/主卡已经用过的照片 —— 客户截图里
-    「蛋糕出现两次」就是这么来的（贴纸抠自蛋糕图，而蛋糕图同时进了四格）。
-    现在：
+    2026-11-30 客户口径重写：贴纸只抠 AI 识别到的 人物/蛋糕/手捧花
+    （subject_rank >= 3），识别不出这三类主体就宁可不贴 —— 绝不按上传
+    顺序兜底抠图。请柬纸品、纯场景、未识别的图一律跳过（连抠都不抠）。
+    唯一例外：客户显式手选 sticker_src（走 manual 分支无条件采用）。
       * exclude 里的图（主卡 + 四格）一律不参与，绝不重复用图；
-      * 候选按语义优先级（人物 > 蛋糕 > 花艺 > 请柬）依次尝试，先成先得；
       * 返回真实使用的路径，调用方据此从轮播里剔除，避免片上再出现一次原图。
     """
     exclude = set(exclude or [])
     boxes = boxes or {}
     persons = set(persons or [])
+    manual = bool(sticker_src and os.path.isfile(sticker_src))
 
     cands = []
     if sticker_src and os.path.isfile(sticker_src) and sticker_src not in exclude:
@@ -1096,18 +1099,28 @@ def _pick_sticker(srcs, bgrs, sticker, sticker_src, prefer_path=None,
     if not cands:
         return None, None
 
-    # 人物优先的三级取法（第 8 版定稿）：
+    # 人物优先的三级取法（2026-11-30 客户口径定稿）：
+    #   贴纸只抠识别到的 人物 / 蛋糕 / 手捧花（subject_rank >= 3）；
+    #   请柬纸品与纯场景一律不做贴纸；未启用识别时也不做贴纸 ——
+    #   绝不按上传顺序兜底抠图。唯一例外：客户显式手选 sticker_src。
     #   1) 完整人物（头部没被原图裁掉）——直接返回；
-    #   2) 干净产品（蛋糕/花艺/请柬，按语义排序）——比「平切掉头」的躯干好看；
-    #   3) 被裁断的人物；
-    #   4) 场景图（只有实在没有主体时才用，抠出来多是杂块）。
-    rank_of = {"people": 0, "cake": 1, "floral": 2, "invitation": 3}
+    #   2) 蛋糕 > 花艺，按语义排序取最优；
+    #   3) 被裁断的人物。
+    rank_of = {5: 0, 4: 1, 3: 2}             # 主体优先级 -> 语义名次
     kinds = kinds or {}
+    subject_rank = subject_rank or {}
+    if subject_rank:
+        cands = sorted(cands, key=lambda p: -subject_rank.get(p, 0))
     orphan_person = None                     # 头顶被裁的人物
     best_product = None                      # (rank, rgba, path)
-    best_scene = None                        # 场景兜底
     for p in cands:
         try:
+            rk = subject_rank.get(p)
+            if p in persons:
+                rk = max(rk or 0, 5)
+            manual_pick = (manual and p == sticker_src)
+            if (rk is None or rk < 3) and not manual_pick:
+                continue                     # 未识别/请柬/场景：直接跳过，连抠都不抠
             img = _read_maybe_alpha(p)
             if img is None:
                 continue
@@ -1121,17 +1134,18 @@ def _pick_sticker(srcs, bgrs, sticker, sticker_src, prefer_path=None,
                         orphan_person = (rgba, p)
                     continue
                 return rgba, p
-            rk = rank_of.get(str(kinds.get(p) or ""), 9)
-            if rk >= 9:
-                if best_scene is None:
-                    best_scene = (rgba, p)
-            elif best_product is None or rk < best_product[0]:
-                best_product = (rk, rgba, p)
+            sem = rank_of.get(rk)
+            if sem is None:
+                sem = 1 if manual_pick else None
+            if sem is None:
+                continue
+            if best_product is None or sem < best_product[0]:
+                best_product = (sem, rgba, p)
         except Exception:
             continue
     if best_product is not None:
         return best_product[1], best_product[2]
-    return (orphan_person or best_scene or (None, None))
+    return (orphan_person or (None, None))
 
 
 # ---------------- 静态拼合完成态 ----------------
@@ -1209,6 +1223,8 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
                                      if sticker_path else None),
                      "person_paths": person_paths,
                      "kinds_by_path": kinds_by_path,
+                     "subject_ranks": {paths[i]: _subject_pri(infos[i])
+                                       for i in range(len(paths))},
                      "sticker_has_person": (sticker_path in set(person_paths)
                                             if sticker_path else False),
                      "product_boxes": product_boxes}
@@ -1284,7 +1300,8 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
         exclude=_used_imgs,
         order=[paths[i] for i in range(len(paths))],
         persons=shot_info.get("person_paths") or [],
-        kinds=shot_info.get("kinds_by_path") or {})
+        kinds=shot_info.get("kinds_by_path") or {},
+        subject_rank=shot_info.get("subject_ranks") or {})
     shot_info["sticker_path_used"] = sticker_path_used
     sticker_kind = shot_info.get("sticker_kind")
 
@@ -1299,10 +1316,18 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
 
     # 主卡 = 照片方形裁切（2026-11-25 第 3 版：不做抠图合成）
     card = _make_card(hero)
-    # 无人像/蛋糕/花艺可抠时，退而把主卡产品抠出来放到右下角（与色块对角），
-    # 保证客户「抠图产品放对称位置」在任何素材下都成立。
+    # 兜底贴纸（2026-11-30 收紧）：只有主卡本身是 AI 识别到的人物/蛋糕/花艺
+    # 时才把主卡主体抠出来放右下角；请柬纸品、纯场景、未识别一律不兜底 ——
+    # 客户口径「只扣人或者蛋糕，或者手捧花」，绝不按上传顺序抠。
     hero_cut_score = 0.0
-    if sticker_rgba is None:
+    _hero_is_subject = False
+    if shot_info.get("classified"):
+        _hk = shot_info.get("hero_kind")
+        if _hk in ("cake", "floral", "people"):
+            _hero_is_subject = True
+        if paths and paths[0] in (shot_info.get("person_paths") or []):
+            _hero_is_subject = True
+    if sticker_rgba is None and _hero_is_subject:
         try:
             _hrgba, hero_cut_score = cutout_for_card(
                 hero, box=shot_info.get("hero_box"))
