@@ -34,3 +34,5 @@ _open_browser.py
 启动管理后台.bat
 _tmp/
 _archive/
+# 临时推送脚本（可能填入真实 token，不进仓库）
+push_github.py

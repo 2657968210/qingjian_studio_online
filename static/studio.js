@@ -2268,6 +2268,8 @@ async function boot() {
 boot();
 
 window.__studio = { ST, RATIOS, goStep, addFiles, generate, gotoStep2, gotoStep3, startOver, openTplPreview, ratioApi,
+  // 2026-11-30 推荐入口（studio_ext.js）：单视频裁剪版需要 toast 提示 + chooseTemplate 套用模板
+  toast, chooseTemplate,
   // 2026-11-26 预览模式：authcheck 探测到已登录时补建会话（幂等）
   ensureSession: function () {
     if (ST.project) return Promise.resolve(true);
