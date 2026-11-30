@@ -1033,7 +1033,7 @@ def _sticker_cutout(img, box=None, stroke=STROKE_PX, person=False):
     seg_box = None if person else box
     try:
         from core import matting
-        rgba, sc = matting.cutout(img, box=seg_box, stroke=stroke)
+        rgba, sc = matting.cutout(img, box=seg_box, stroke=stroke, person=person)
         if rgba is not None:
             return rgba, sc
     except Exception:

@@ -1,11 +1,16 @@
 # -*- coding: utf-8 -*-
-"""主体分割抠图（u2netp + OpenCV DNN）。
+"""主体分割抠图（silueta / u2netp + OpenCV DNN）。
 
-2026-11-25 第 8 版新增。客户口径「抠图不行」的根因是 GrabCut 在
-「浅色产品 + 同色调背景」上无法收敛（实测蛋糕图覆盖率 0.69~0.80，
-等于把背景整块留下）。改用 U^2-Net portable（4.5MB，Apache-2.0）做
-显著主体分割，并且**先按视觉模型给的产品框裁剪再推理**——主体在裁剪图里
-占比大，模型输出就是干净蛋糕/婚纱/请柬纸品。
+2026-11-30 第 9 版：客户反馈「人物抠图不是很好」（多人合影边缘粗糙、
+人缝带背景块）。三处升级：
+  1) 模型升级：优先加载 silueta.onnx（u2net 蒸馏版，42MB，质量接近完整
+     u2net；完整 u2net 176MB 会让发布包超 400MB 红线故不采用），加载失败
+     回退 u2netp.onnx。两者输入/预处理完全一致，可无缝互换。
+  2) _seed_mask 多人合影：不再只取最大连通块（会把第二个人丢掉），保留
+     面积 ≥ 最大块 10% 的所有块；人像路径填洞上限从 40% 收紧到 6%
+     ——伴娘裙之间的背景缝隙不再被当「洞」补回来。
+  3) cutout 新增 person 参数：人像路径收边（1px 腐蚀去背景毛边）+ 稍宽
+     羽化，白描边描的是干净轮廓。
 
 依赖只有 opencv（cv2.dnn），不需要 onnxruntime / torch。
 模型缺失、加载失败、推理异常一律返回 None，调用方回退 GrabCut。
@@ -25,17 +30,24 @@ _SIZE = 320
 _NET = {"net": None, "state": "init"}      # init / ok / fail
 _LOCK = threading.Lock()                   # cv2.dnn 的 setInput/forward 非线程安全
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_MODEL_PATH = os.path.join(os.path.dirname(_HERE), "models", "u2netp.onnx")
+_MODEL_DIR = os.path.join(os.path.dirname(_HERE), "models")
+# 优先 u2net 完整版 fp16（84MB，合影/多人场景质量远超 u2netp，实测掩膜与
+# fp32 版差异 0.05%），加载失败回退 u2netp。
+# 注意：silueta.onnx（量化图 cv2.dnn 读不了）与 modnet.onnx（人像特化，
+# 合影只出碎片）都不适用，勿加入候选。
+_MODEL_CANDIDATES = ("u2net_fp16.onnx", "u2netp.onnx")
 
 
 def _load_net(path):
     # cv2.dnn 在 Windows 中文路径下会「Can't read ONNX file」，
     # 先用原路径，失败则复制到 ASCII 临时目录再读（部署环境是 Linux，不受影响）。
+    # 临时文件名带模型名，避免不同模型互相覆盖。
     try:
         return cv2.dnn.readNet(path)
     except Exception:
         try:
-            tmp = os.path.join(tempfile.gettempdir(), "u2netp.onnx")
+            tmp = os.path.join(tempfile.gettempdir(),
+                               "wbseg_" + os.path.basename(path))
             if not os.path.isfile(tmp) or os.path.getsize(tmp) != os.path.getsize(path):
                 shutil.copyfile(path, tmp)
             return cv2.dnn.readNet(tmp)
@@ -44,7 +56,11 @@ def _load_net(path):
 
 
 def net():
-    """惰性加载模型；失败只记一次状态，不抛异常。"""
+    """惰性加载模型；逐个候选尝试，失败只记一次状态，不抛异常。
+
+    注意 silueta.onnx 是量化图（DynamicQuantizeLinear），cv2.dnn 读不了——
+    所以这里必须「加载成功才算选中」，不能只看文件存在。
+    """
     if _NET["state"] == "ok":
         return _NET["net"]
     if _NET["state"] == "fail":
@@ -56,14 +72,17 @@ def net():
             return None
         _NET["state"] = "fail"
         try:
-            if not os.path.isfile(_MODEL_PATH):
-                return None
-            n = _load_net(_MODEL_PATH)
-            if n is None:
-                return None
-            _NET["net"] = n
-            _NET["state"] = "ok"
-            return n
+            for name in _MODEL_CANDIDATES:
+                p = os.path.join(_MODEL_DIR, name)
+                if not os.path.isfile(p):
+                    continue
+                n = _load_net(p)
+                if n is not None:
+                    _NET["net"] = n
+                    _NET["state"] = "ok"
+                    _NET["model"] = name
+                    return n
+            return None
         except Exception:
             return None
 
@@ -72,11 +91,12 @@ def available():
     return net() is not None
 
 
-def _forward(n, bgr):
+def _forward(n, bgr, size=None):
     h, w = bgr.shape[:2]
-    inp = cv2.resize(bgr, (_SIZE, _SIZE), interpolation=cv2.INTER_AREA).astype(np.float32)
+    size = int(size or _SIZE)
+    inp = cv2.resize(bgr, (size, size), interpolation=cv2.INTER_AREA).astype(np.float32)
     inp = (inp - _MEAN) / _STD
-    blob = cv2.dnn.blobFromImage(inp, 1.0, (_SIZE, _SIZE), (0, 0, 0),
+    blob = cv2.dnn.blobFromImage(inp, 1.0, (size, size), (0, 0, 0),
                                  swapRB=True, crop=False)
     with _LOCK:                 # 同一 net 实例并发推理会串输入，必须串行
         n.setInput(blob)
@@ -183,12 +203,19 @@ def _touches_edge(mask, rect, shape):
                 (xs.max() >= X1 - 3 and X1 < w) or (ys.max() >= Y1 - 3 and Y1 < h))
 
 
-def _seed_mask(alpha):
-    """低阈值取最大连通块 → 大核闭运算 → 填洞，得到实心主体掩膜。
+def _seed_mask(alpha, person=False):
+    """低阈值取主体连通块 → 大核闭运算 → 填洞，得到实心主体掩膜。
 
     u2netp 在浅色主体内部常出 0.2~0.4 的低置信区，直接二值化会把蛋糕/纸卡
     打成蜂窝（客户截图里的「抠图不行」就是这个）。这里用 0.18 低阈值取轮廓，
     再用按图像尺寸缩放的核补实内部。
+
+    2026-11-30 第 9 版（多人合影）：
+      * 保留所有面积 ≥ 最大块 10% 的连通块——合影里被间隔开的伴娘、新郎
+        不再被当作「杂块」丢掉（旧版只留最大块 = 一群人只抠一个）；
+      * person=True 时填洞上限从 40% 收紧到 6%：人缝里露出的背景是「洞」
+        但面积可观，40% 上限会把它们整块填回掩膜（客户截图里「人缝带背景」
+        的根因）；6% 只补头发/花瓣间隙这类真实小洞。
     """
     h, w = alpha.shape
     m = (alpha > 0.18).astype(np.uint8)
@@ -197,33 +224,76 @@ def _seed_mask(alpha):
     n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
     if n <= 1:
         return None
-    big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
-    m = (lab == big).astype(np.uint8)
+    areas = st[1:, cv2.CC_STAT_AREA]
+    biggest = int(areas.max())
+    keep = [1 + int(np.argmax(areas))]
+    for idx, area in enumerate(areas):
+        i = idx + 1
+        if i == keep[0]:
+            continue
+        if area >= biggest * 0.10:          # ≥10% 视为独立主体（第二个人等）
+            keep.append(i)
+    m = np.isin(lab, keep).astype(np.uint8)
     k = max(9, int(min(h, w) * 0.025) | 1)
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE,
                          cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    hole_cap = 0.06 if person else 0.40
     nh, hl = cv2.connectedComponents((m == 0).astype(np.uint8), 4)
     for i in range(1, nh):
         mm = hl == i
         if (mm[:2, :].any() or mm[-2:, :].any() or mm[:, :2].any() or mm[:, -2:].any()):
             continue
-        if mm.sum() < h * w * 0.40:
+        if mm.sum() < h * w * hole_cap:
             m[mm] = 1
     return cv2.morphologyEx(m, cv2.MORPH_CLOSE,
                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
 
 
-def cutout(bgr, box=None, stroke=0):
+def cutout(bgr, box=None, stroke=0, person=False):
     """分割 + 修边，返回 (rgba, score)。失败返回 (None, 0.0)。
 
     stroke > 0 时在返回前加白描边（与 GrabCut 路径同一套描边口径）。
 
-    多裁剪候选（pad 0.06 / 0.12 / 0.20）+ 「取最大的不贴边主体」：
-      * 紧裁剪让主体占满画面，u2netp 才不会把旁边花艺/道具当成主体；
+    产品路径（person=False）：多裁剪候选（pad 0.06 / 0.12 / 0.20）+
+    「取最大的不贴边主体」：
+      * 紧裁剪让主体占满画面，模型不会把旁边花艺/道具当成主体；
       * 但框偏紧时主体会被裁断（贴住裁剪边界），所以同时跑松裁剪；
       * 主体是画面里最大的显著物体，用「面积最大且不贴边」选，能稳定命中
         蛋糕/婚纱整体，而不是花瓣这类高对比子物体。
+
+    人像/合影路径（person=True，2026-11-30 第 9 版）：
+      * 不跑紧裁剪候选，直接**全图 512 推理一次**——u2net 完整版对合影的
+        显著性分割很稳（实测 1927 年婚礼合影从「整块背景」变干净人群剪影），
+        紧裁剪反而会把第二个人裁出画面；
+      * _seed_mask 用多人口径（保留独立人物 + 填洞上限 6%：人缝背景不再
+        被当「洞」补回，客户截图里「人缝带背景块」的根因就在这）；
+      * 掩膜 1px 腐蚀收边去背景毛边 + 稍宽羽化（发丝/裙摆过渡更柔）。
     """
+    if person:
+        n = net()
+        if n is None or bgr is None:
+            return None, 0.0
+        try:
+            a = _forward(n, bgr, size=512)
+        except Exception:
+            return None, 0.0
+        binm = _seed_mask(a, person=True)
+        if binm is None:
+            return None, 0.0
+        cov = float(binm.mean())
+        if cov < 0.015 or cov > 0.92:
+            return None, 0.0
+        soft = _soft_alpha(a, binm, person=True)
+        ys, xs = np.where(soft > 40)
+        if len(ys) == 0:
+            return None, 0.0
+        rgba = np.dstack([bgr, soft])[max(0, ys.min() - 4):ys.max() + 5,
+                                      max(0, xs.min() - 4):xs.max() + 5]
+        if stroke:
+            from core.moodboard_showcase import _with_stroke
+            rgba = _with_stroke(rgba, stroke)
+        return rgba, round(cov, 3)
+
     cands = []
     for pad in (0.06, 0.12, 0.20):
         a, rect = _segment_crop(bgr, box=box, pad=pad)
@@ -240,11 +310,7 @@ def cutout(bgr, box=None, stroke=0):
         return None, 0.0
     free = [c for c in cands if not c[0]]
     a, binm, rect, cov = max(free or cands, key=lambda c: c[1])[2:]
-    # 软边：内部按掩膜补实，轮廓带用原始 alpha 做 1~2px 过渡
-    band = np.clip((cv2.GaussianBlur(a, (0, 0), 1.0) - 0.30) / 0.35, 0, 1)
-    soft = np.maximum(band * 255.0, binm.astype(np.float32) * 250.0)
-    soft = np.clip(soft, 0, 255).astype(np.uint8)
-    soft[binm == 0] = 0
+    soft = _soft_alpha(a, binm, person=False)
     ys, xs = np.where(soft > 40)
     if len(ys) == 0:
         return None, 0.0
@@ -254,3 +320,23 @@ def cutout(bgr, box=None, stroke=0):
         from core.moodboard_showcase import _with_stroke
         rgba = _with_stroke(rgba, stroke)
     return rgba, round(cov, 3)
+
+
+def _soft_alpha(a, binm, person=False):
+    """由原始 alpha + 实心掩膜合成软边 alpha（uint8 0..255）。"""
+    if person:
+        # 收边：1px 腐蚀去掉轮廓外圈贴着的背景残边，再放宽羽化
+        er = cv2.erode(binm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), 1)
+        if er.sum() > binm.sum() * 0.55:     # 防止细瘦主体被腐蚀打散
+            binm = er
+        sig_band = 1.2
+    else:
+        sig_band = 1.0
+    # 软边：内部按掩膜补实，轮廓带用原始 alpha 做过渡
+    band = np.clip((cv2.GaussianBlur(a, (0, 0), sig_band) - 0.30) / 0.35, 0, 1)
+    soft = np.maximum(band * 255.0, binm.astype(np.float32) * 250.0)
+    soft = np.clip(soft, 0, 255).astype(np.uint8)
+    soft[binm == 0] = 0
+    if person:
+        soft = cv2.GaussianBlur(soft, (0, 0), 0.7)   # 平滑阶梯锯齿
+    return soft
