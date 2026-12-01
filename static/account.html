@@ -73,18 +73,25 @@
   </div>
 
   <div id="body" hidden>
-    <div class="cards">
+    <div id="adminMsg" class="msg" hidden>
+      You are signed in with the <strong>studio admin</strong> account, which has no
+      personal credits or video history. Please sign in with the customer account to
+      view its credits and generations.
+    </div>
+    <div class="cards" id="qcards">
       <div class="qcard"><div class="lbl">Available Credits</div><div class="val" id="qAvail">&mdash;</div></div>
       <div class="qcard"><div class="lbl">Credits Used</div><div class="val" id="qUsed">&mdash;</div></div>
       <div class="qcard"><div class="lbl">Total Credits</div><div class="val" id="qTotal">&mdash;</div></div>
     </div>
 
-    <h2>Generation History</h2>
-    <div id="recMsg" class="msg" hidden></div>
-    <table>
-      <thead><tr><th>Generated</th><th>Template</th><th>Credits</th><th>Video</th></tr></thead>
-      <tbody id="rows"><tr><td colspan="4" class="none">Loading&hellip;</td></tr></tbody>
-    </table>
+    <div id="histSec">
+      <h2>Generation History</h2>
+      <div id="recMsg" class="msg" hidden></div>
+      <table>
+        <thead><tr><th>Generated</th><th>Template</th><th>Credits</th><th>Video</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="4" class="none">Loading&hellip;</td></tr></tbody>
+      </table>
+    </div>
   </div>
 </main>
 
@@ -126,6 +133,13 @@
       if (!res.ok || (res.j && res.j.error)) { gate.hidden = false; return null; }
       document.getElementById("soBtn").hidden = false;
       body.hidden = false;
+      // 管理员会话没有个人积分/历史（records 是全量视角）：
+      // 显示提示并隐藏三卡与历史，避免误导性地显示 0/0/0（2026-12-01）
+      var isAdm = res.j.session && res.j.session.is_admin;
+      document.getElementById("adminMsg").hidden = !isAdm;
+      document.getElementById("qcards").hidden = isAdm;
+      document.getElementById("histSec").hidden = isAdm;
+      if (isAdm) return null;
       var q = res.j.quota || {};
       var cap = typeof q.cap === "number" ? q.cap : 0;
       var used = typeof q.used === "number" ? q.used : 0;
