@@ -335,15 +335,53 @@ def _append_branding_outro(result, branding):
 def project_path(pid):
     return os.path.join(DATA, pid)
 
+# 2026-12-01 上传并发踩踏修复：
+# 前端上传用 4 路并发，每条 /api/upload 都 load→append→save 同一个 project.json。
+# 旧 save_project 直接 open(p,"w") 覆盖写，两个线程交错时会在文件尾部留下第二段
+# JSON，下次 load_project 报 "Extra data: line N column M (char K)"（客户截图错误）。
+# 现在：每个 pid 一把 RLock（读写串行）+ 临时文件 os.replace 原子替换（读者永远
+# 看到完整旧版或完整新版）；并对已损坏文件做 raw_decode 自愈，保住客户已有照片。
+_PROJ_LOCKS = {}
+_PROJ_LOCKS_GUARD = threading.Lock()
+
+
+def _proj_lock(pid):
+    with _PROJ_LOCKS_GUARD:
+        lk = _PROJ_LOCKS.get(pid)
+        if lk is None:
+            lk = _PROJ_LOCKS[pid] = threading.RLock()
+        return lk
+
+
 def load_project(pid):
     p = os.path.join(project_path(pid), "project.json")
-    with open(p, "r", encoding="utf-8") as f:
-        return json.load(f)
+    with _proj_lock(pid):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except json.JSONDecodeError:
+            # 旧版并发写坏的文件：取第一个完整 JSON 对象并原子重写，避免客户
+            # 整个会话不可用。第二段（若有）视为当时未落盘完整的追加，丢弃。
+            with open(p, "r", encoding="utf-8") as f:
+                txt = f.read()
+            obj, _ = json.JSONDecoder().raw_decode(txt.lstrip())
+            tmp = p + ".heal-" + uuid.uuid4().hex
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(obj, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, p)
+            return obj
+
 
 def save_project(proj):
     p = os.path.join(project_path(proj["id"]), "project.json")
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(proj, f, ensure_ascii=False, indent=2)
+    with _proj_lock(proj["id"]):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".tmp-" + uuid.uuid4().hex
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(proj, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
 
 GEN_TPL_LABEL = {
     "/api/card-pan": "Card Pan", "/api/multi-suite": "Multi Suite",
@@ -2713,28 +2751,31 @@ class Handler(SimpleHTTPRequestHandler):
                 data = self.read_body_bytes()
                 with open(fp, "wb") as f:
                     f.write(data)
-                proj = load_project(pid)
-                entry = {"path": fp, "file": fname, "fname": name}
-                # 2026-11-04 用户定稿：上传即预计算「单图色彩画像」，落库到
-                # entry["color_profile"]。出片阶段只对这些画像做跨图投票，
-                # 不再把所有像素混在一起重新聚类 —— 识别结果确定、可复用，
-                # 不会因为多/少一张图或一张偏色图而整体跳色。
-                # 绝不让它影响上传本身（红线：兜 BaseException）。
-                if kind not in ("storyboard", "brand"):
-                    try:
-                        from core import collage_palette as _cp
-                        _bgr = _cp._imread_bgr(fp)
-                        entry["color_profile"] = _cp.image_color_profile(_bgr)
-                    except BaseException:
-                        traceback.print_exc()
-                if kind == "storyboard":
-                    proj["storyboards"].append(entry)
-                elif kind == "brand":
-                    # 品牌 logo：独立目录 + 只记最新一份，绝不混进照片 uploads
-                    proj["brand_logo"] = entry
-                else:
-                    proj["uploads"].append(entry)
-                save_project(proj)
+                # 2026-12-01：整个「读→改→写」必须在同一把锁内，否则前端 4 路
+                # 并发上传会互相覆盖（只锁单次 load/save 仍会丢更新）。
+                with _proj_lock(pid):
+                    proj = load_project(pid)
+                    entry = {"path": fp, "file": fname, "fname": name}
+                    # 2026-11-04 用户定稿：上传即预计算「单图色彩画像」，落库到
+                    # entry["color_profile"]。出片阶段只对这些画像做跨图投票，
+                    # 不再把所有像素混在一起重新聚类 —— 识别结果确定、可复用，
+                    # 不会因为多/少一张图或一张偏色图而整体跳色。
+                    # 绝不让它影响上传本身（红线：兜 BaseException）。
+                    if kind not in ("storyboard", "brand"):
+                        try:
+                            from core import collage_palette as _cp
+                            _bgr = _cp._imread_bgr(fp)
+                            entry["color_profile"] = _cp.image_color_profile(_bgr)
+                        except BaseException:
+                            traceback.print_exc()
+                    if kind == "storyboard":
+                        proj["storyboards"].append(entry)
+                    elif kind == "brand":
+                        # 品牌 logo：独立目录 + 只记最新一份，绝不混进照片 uploads
+                        proj["brand_logo"] = entry
+                    else:
+                        proj["uploads"].append(entry)
+                    save_project(proj)
                 return self.send_json({"entry": entry, "project": proj})
 
             if p == "/api/voiceover-test":
