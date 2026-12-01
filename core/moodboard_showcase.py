@@ -707,6 +707,121 @@ def _with_stroke(rgba, stroke=STROKE_PX):
                       (np.clip(out_a, 0, 1) * 255).astype(np.uint8)])
 
 
+def _rect_sticker(img, stroke=STROKE_PX):
+    """群像合影贴片（2026-12-01 客户口径）：不抠图，整图完整保留 + 白描边。
+
+    人物主体多的大合影透明抠图必然糊成一团（多人重叠、背景交织），改为
+    把**整张原图**作为不透明矩形贴片（等比缩放、不 cover、不裁掉任何边缘
+    人物）、四边加与抠图贴纸一致的白描边圆角框。绝不丢内容 —— 客户 12-01
+    补充口径「没有符合抠图的就不抠图，要确保图片的完整性」。
+
+    返回 RGBA（全不透明矩形 + 白描边外圈），可直接走 _fit_sticker/_paste。
+    """
+    if img is None:
+        return None
+    bgr = img[:, :, :3] if img.ndim == 3 and img.shape[2] == 4 else img
+    h, w = bgr.shape[:2]
+    if h < 8 or w < 8:
+        return None
+    # 完整性：整图等比保留，不做 cover 裁切；仅超大图等比缩小以省渲染开销
+    photo = bgr
+    MAXH = 1000
+    if h > MAXH:
+        sc = MAXH / float(h)
+        photo = cv2.resize(bgr, (max(1, int(round(w * sc))), MAXH),
+                           interpolation=cv2.INTER_AREA)
+    th, tw = photo.shape[:2]
+    # 白描边不能用 _with_stroke：那套是给「外圈透明」的剪影设计的，
+    # 在整块不透明矩形上白边会被主体完全盖住。这里直接画白框 + 圆角 + 柔边。
+    pad = max(2, stroke) + 3
+    H, W = th + pad * 2, tw + pad * 2
+    mask = np.zeros((H, W), np.uint8)
+    radius = min(18, pad * 3)
+    cv2.rectangle(mask, (pad - stroke - 1, pad - stroke - 1),
+                  (W - pad + stroke, H - pad + stroke), 255, -1, cv2.LINE_AA)
+    if radius > 2:  # 轻微圆角，避免硬直角显得生硬
+        k = radius * 2 + 1
+        corner = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, corner)
+    alpha = cv2.GaussianBlur(mask, (0, 0), 1.0)
+    out = np.zeros((H, W, 4), np.uint8)
+    out[:, :, :3] = 255
+    out[:, :, 3] = alpha
+    out[pad:pad + th, pad:pad + tw, :3] = photo
+    return out
+
+
+def _arch_mask(w, h, top_ratio=0.30):
+    """拱形顶 + 两侧直边 + 平底的封闭蒙版（客户 12-01 红框那种形状）。
+
+    top_ratio = 拱顶椭圆高度占裁块高的比例。顶部贴合最高人头，两侧贴合
+    最外侧人，平底到裙摆 —— 不做逐像素抠人，框内原图（含人物间花/树）完整保留。
+    """
+    m = np.zeros((h, w), np.uint8)
+    arch_h = max(6, int(h * top_ratio))
+    cv2.rectangle(m, (0, arch_h // 2), (w - 1, h - 1), 255, -1)
+    cv2.ellipse(m, (w // 2, arch_h), (max(1, w // 2), max(1, arch_h)),
+                0, 180, 360, 255, -1)
+    return m
+
+
+def _group_arch_sticker(img, box, pad=0.03, stroke=0):
+    """群像合影 · 四周沿人物群轮廓抠图（2026-12-01 客户定稿口径）。
+
+    用视觉模型返回的 group_box（框住整群人）作引导，在全图上跑 GrabCut：
+    - 框内缩一圈给"确定前景"强种子，框内其余给"可能前景"，框外确定背景；
+    - 沿人物群整体轮廓分割，上下左右四边都贴合人物边缘、框外透明；
+    - 不做逐像素单人抠图（避免糊成一团/白纱丢），人物之间不挖空；
+    - 无白描边（客户明确要求）。
+    box 为归一化 [x0,y0,x1,y1]；无 box / 分割失败返回 None（回退整图矩形贴片）。
+    """
+    if img is None or not box or len(box) != 4:
+        return None
+    bgr = img[:, :, :3] if img.ndim == 3 and img.shape[2] == 4 else img
+    h, w = bgr.shape[:2]
+    if h < 16 or w < 16:
+        return None
+    try:
+        x0, y0, x1, y1 = [float(v) for v in box]
+        bx0, by0 = max(0, int(x0 * w)), max(0, int(y0 * h))
+        bx1, by1 = min(w, int(x1 * w)), min(h, int(y1 * h))
+        if bx1 - bx0 < 40 or by1 - by0 < 40:
+            return None
+        gc = np.full((h, w), cv2.GC_BGD, np.uint8)
+        region = gc[by0:by1, bx0:bx1]
+        region[:] = cv2.GC_PR_FGD
+        # 内缩一圈的确定性前景强种子（没有它 GMM 学不出前景→全判背景）
+        inset = max(2, int(min(bx1 - bx0, by1 - by0) * 0.08))
+        if by0 + inset < by1 - inset and bx0 + inset < bx1 - inset:
+            gc[by0 + inset:by1 - inset, bx0 + inset:bx1 - inset] = cv2.GC_FGD
+        # 框内顶部一条压暗作背景 seed，去掉人物头顶上方的树/天空
+        band = max(2, int((by1 - by0) * 0.04))
+        gc[by0:by0 + band, bx0:bx1] = cv2.GC_BGD
+        bgd = np.zeros((1, 65), np.float64)
+        fgd = np.zeros((1, 65), np.float64)
+        cv2.grabCut(bgr, gc, None, bgd, fgd, 6, cv2.GC_INIT_WITH_MASK)
+        fg = ((gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD)).astype(np.uint8)
+        # 形态学填缝、取最大连通域（整群人）、轻膨胀让轮廓饱满
+        fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8), iterations=2)
+        n, lab, stats, _ = cv2.connectedComponentsWithStats(fg, 8)
+        if n > 1:
+            big = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+            fg = np.where(lab == big, 1, 0).astype(np.uint8)
+        fg = cv2.dilate(fg, np.ones((3, 3), np.uint8), iterations=1)
+        if (fg > 0).mean() < 0.03:  # 分割失败 → 回退
+            return None
+        # 裁到 group_box 外扩一点的范围输出
+        X0 = max(0, int((x0 - pad) * w)); X1 = min(w, int((x1 + pad) * w))
+        Y0 = max(0, int((y0 - pad) * h)); Y1 = min(h, int((y1 + pad) * h))
+        crop = bgr[Y0:Y1, X0:X1]
+        fgc = fg[Y0:Y1, X0:X1]
+        soft = cv2.GaussianBlur((fgc * 255).astype(np.uint8), (0, 0), 1.0)
+        return np.dstack([crop, soft])
+    except Exception:
+        traceback.print_exc()
+        return None
+
+
 def _read_maybe_alpha(p):
     """读图：PNG 保留 alpha（客户可直接上传已抠好的透明底图）。"""
     img = cv2.imdecode(np.fromfile(p, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
@@ -721,11 +836,13 @@ def _read_maybe_alpha(p):
 
 # ---------------- AI 图片内容分类（自动选图：请柬居中 / 抠人物·蛋糕 / 四格不重复） ----------------
 _CLASSIFY_SYS = """Classify wedding photos. Reply ONLY compact JSON, no markdown:
-{"kind": "<invitation|people|cake|floral|scene>", "has_person": 0|1, "has_cake": 0|1, "paper_count": <int 0..9>, "subject_prominence": <0..1>, "isolatable": <0..1>, "product_box": [x0,y0,x1,y1] or null}
+{"kind": "<invitation|people|cake|floral|scene>", "has_person": 0|1, "has_cake": 0|1, "person_count": <int 0..30>, "group_box": [x0,y0,x1,y1] or null, "paper_count": <int 0..9>, "subject_prominence": <0..1>, "isolatable": <0..1>, "product_box": [x0,y0,x1,y1] or null}
 Definitions:
 - invitation: the focal subject is PRINTED PAPER STATIONERY that you could pick up - an invitation card, envelope, RSVP, menu, place card, or a flat-lay of several such paper pieces (a suite). It may lie on a table.
 - IMPORTANT: an acrylic / glass / foam-board / wooden SIGN, table number, welcome board, seating chart, or neon sign is NOT stationery even if it carries printed text -> use kind "scene" with paper_count 0. A draped fabric backdrop, arch, curtain, chair row, table set-up or large floral installation is also NOT invitation -> "scene" (even if a small card appears in it).
 - people: a bride, groom, bridesmaid, couple or any person is the main subject.
+- person_count = how many people are clearly visible in the frame. Count EVERY visible person, including background guests and a large wedding party group photo (e.g. a 15-person group shot -> 15). 0 = no person. This is used to detect group photos so we do NOT cut them out as a transparent sticker.
+- group_box = normalized 0..1 [x0,y0,x1,y1] tightly around ALL visible people TOGETHER as one group (from the top of the highest head to the bottom of the longest dress, leftmost to rightmost person). Required when person_count >= 3. This frames the whole group for an arch-shaped group-crop sticker. Use null only if no people.
 - cake: a wedding cake / dessert is the main subject.
 - floral: flowers / bouquet / arrangement is the main subject.
 - scene: venue, aisle, long table, decor with no single pickable product.
@@ -744,8 +861,8 @@ def classify_photos(srcs, vision_cfg, progress=None):
     """
     n = len(srcs)
     fallback = [{"kind": "scene", "has_person": False, "has_cake": False,
-                 "subject_prominence": 0.5, "product_box": None,
-                 "paper_count": 0, "isolatable": 0.3}
+                 "person_count": 0, "group_box": None, "subject_prominence": 0.5,
+                 "product_box": None, "paper_count": 0, "isolatable": 0.3}
                 for _ in range(n)]
     cfg = vision_cfg or {}
     if not str(cfg.get("api_key") or "").strip() or n == 0:
@@ -785,6 +902,11 @@ def classify_photos(srcs, vision_cfg, progress=None):
                     except Exception:
                         paper = 0
                     paper = max(0, min(9, paper))
+                    try:
+                        pcount = int(float(d.get("person_count", 0)))
+                    except Exception:
+                        pcount = 0
+                    pcount = max(0, min(30, pcount))
                     # 产品框：严格校验归一化区间，格式不对就当没有（走兜底抠图）
                     pb = None
                     raw_box = d.get("product_box")
@@ -797,9 +919,23 @@ def classify_photos(srcs, vision_cfg, progress=None):
                                 pb = v
                         except Exception:
                             pb = None
+                    # 人群框：严格校验归一化区间，框住整群人（拱形裁切用）
+                    gb = None
+                    raw_gb = d.get("group_box")
+                    if isinstance(raw_gb, (list, tuple)) and len(raw_gb) == 4:
+                        try:
+                            v = [float(t) for t in raw_gb]
+                            if (0.0 <= v[0] < v[2] <= 1.0 and
+                                    0.0 <= v[1] < v[3] <= 1.0 and
+                                    (v[2] - v[0]) >= 0.10 and (v[3] - v[1]) >= 0.10):
+                                gb = v
+                        except Exception:
+                            gb = None
                     return idx, {"kind": kind,
                                  "has_person": bool(d.get("has_person")),
                                  "has_cake": bool(d.get("has_cake")),
+                                 "person_count": pcount,
+                                 "group_box": gb,
                                  "subject_prominence": prom,
                                  "isolatable": iso,
                                  "paper_count": paper,
@@ -872,6 +1008,21 @@ def pick_hero_by_cutout(paths, infos, bgrs):
 
 
 # ---------------- 选图（2026-11-25 第 8 版：按内容决策，不看上传顺序） ----------------
+GROUP_PERSON_MIN = 3    # 可见人数 >= 此值视为群像合影：不做透明抠图，改矩形贴片
+
+
+def _is_group_photo(info):
+    """群像合影判定（2026-12-01 客户口径）：可见人数 >=3 即不抠图。
+
+    视觉模型返回 person_count（把背景里的宾客也算进去），大合影能数到十几人。
+    单人/情侣/少数伴娘（<=2）仍走透明抠图。
+    """
+    try:
+        return int(info.get("person_count") or 0) >= GROUP_PERSON_MIN
+    except Exception:
+        return False
+
+
 def _subject_pri(info):
     """可抠主体优先级：人物 > 蛋糕 > 花艺 > 请柬纸品；纯场景 = 0。"""
     k = info.get("kind")
@@ -1070,12 +1221,13 @@ def _alpha_hits_top(rgba, flat=0.35):
 
 def _pick_sticker(srcs, bgrs, sticker, sticker_src, prefer_path=None,
                   prefer_box=None, boxes=None, exclude=None, order=None,
-                  persons=None, kinds=None, subject_rank=None):
+                  persons=None, kinds=None, subject_rank=None, groups=None,
+                  group_boxes=None):
     """选贴纸来源并返回 (rgba, path_used)。
 
-    2026-11-30 客户口径重写：贴纸只抠 AI 识别到的 人物/蛋糕/手捧花
+    2026-12-01 客户最终口径：贴纸只抠 AI 识别到的 人物/蛋糕
     （subject_rank >= 4，即人物/蛋糕），识别不出这两类主体就宁可不贴 —— 绝不按上传
-    顺序兜底抠图。请柬纸品、纯场景、未识别的图一律跳过（连抠都不抠）。
+    顺序兜底抠图。花艺、请柬纸品、纯场景、未识别的图一律跳过（连抠都不抠）。
     唯一例外：客户显式手选 sticker_src（走 manual 分支无条件采用）。
       * exclude 里的图（主卡 + 四格）一律不参与，绝不重复用图；
       * 返回真实使用的路径，调用方据此从轮播里剔除，避免片上再出现一次原图。
@@ -1083,6 +1235,8 @@ def _pick_sticker(srcs, bgrs, sticker, sticker_src, prefer_path=None,
     exclude = set(exclude or [])
     boxes = boxes or {}
     persons = set(persons or [])
+    groups = set(groups or [])
+    group_boxes = group_boxes or {}
     manual = bool(sticker_src and os.path.isfile(sticker_src))
 
     cands = []
@@ -1127,6 +1281,15 @@ def _pick_sticker(srcs, bgrs, sticker, sticker_src, prefer_path=None,
             if img is None:
                 continue
             box = (prefer_box if p == prefer_path else boxes.get(p))
+            # 群像合影（人物主体多）：不抠图，按人群整体拱形轮廓裁切
+            # （框内原图完整、框外透明）；视觉模型没给 group_box 时回退整图矩形贴片。
+            if p in groups:
+                rgba = _group_arch_sticker(img, group_boxes.get(p))
+                if rgba is None:
+                    rgba = _rect_sticker(img)
+                if rgba is None:
+                    continue
+                return rgba, p
             rgba, _sc = _sticker_cutout(img, box=box, person=(p in persons))
             if rgba is None:
                 continue
@@ -1205,6 +1368,11 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
         # 有人的图：贴纸走整图分割（视觉模型常把框只框在手捧花上）
         person_paths = [paths[i] for i in range(len(paths))
                         if infos[i].get("has_person")]
+        # 群像合影（可见人数 >=3）：贴纸不做透明抠图，按人群整体拱形轮廓裁切
+        group_paths = [paths[i] for i in range(len(paths))
+                       if _is_group_photo(infos[i])]
+        group_box_by_path = {paths[i]: infos[i].get("group_box")
+                             for i in range(len(paths)) if infos[i].get("group_box")}
         kinds_by_path = {paths[i]: infos[i].get("kind")
                          for i in range(len(paths))}
         # 用选出的索引重排：hero -> tiles -> 其余（其余进轮播追加）
@@ -1224,6 +1392,8 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
                      "sticker_box": (product_boxes.get(sticker_path)
                                      if sticker_path else None),
                      "person_paths": person_paths,
+                     "group_paths": group_paths,
+                     "group_boxes": group_box_by_path,
                      "kinds_by_path": kinds_by_path,
                      "subject_ranks": {paths[i]: _subject_pri(infos[i])
                                        for i in range(len(paths))},
@@ -1303,7 +1473,9 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
         order=[paths[i] for i in range(len(paths))],
         persons=shot_info.get("person_paths") or [],
         kinds=shot_info.get("kinds_by_path") or {},
-        subject_rank=shot_info.get("subject_ranks") or {})
+        subject_rank=shot_info.get("subject_ranks") or {},
+        groups=shot_info.get("group_paths") or [],
+        group_boxes=shot_info.get("group_boxes") or {})
     shot_info["sticker_path_used"] = sticker_path_used
     sticker_kind = shot_info.get("sticker_kind")
 
@@ -1318,24 +1490,31 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
 
     # 主卡 = 照片方形裁切（2026-11-25 第 3 版：不做抠图合成）
     card = _make_card(hero)
-    # 兜底贴纸（2026-11-30 收紧）：只有主卡本身是 AI 识别到的人物/蛋糕/花艺
-    # 时才把主卡主体抠出来放右下角；请柬纸品、纯场景、未识别一律不兜底 ——
-    # 客户口径「只扣人或者蛋糕，或者手捧花」，绝不按上传顺序抠。
+    # 兜底贴纸（2026-12-01 最终口径）：只有主卡本身是 AI 识别到的
+    # 人物(新郎新娘伴郎伴娘)/蛋糕时才把主卡主体抠出来放右下角；
+    # 花艺/请柬纸品/纯场景/未识别一律不兜底 —— 客户口径「只抠人和蛋糕，
+    # 其他一律不抠」，绝不按上传顺序抠。
     hero_cut_score = 0.0
     _hero_is_subject = False
     if shot_info.get("classified"):
         _hk = shot_info.get("hero_kind")
-        if _hk in ("cake", "floral", "people"):
+        if _hk in ("cake", "people"):
             _hero_is_subject = True
         if paths and paths[0] in (shot_info.get("person_paths") or []):
             _hero_is_subject = True
     if sticker_rgba is None and _hero_is_subject:
         try:
-            _hrgba, hero_cut_score = cutout_for_card(
-                hero, box=shot_info.get("hero_box"))
-            if _hrgba is not None:
-                sticker_rgba = _with_stroke(_hrgba)
-                sticker_kind = "hero_product"
+            # 群像合影主卡兜底也不抠图：按人群整体拱形轮廓裁切
+            if paths[0] in set(shot_info.get("group_paths") or []):
+                _gb = (shot_info.get("group_boxes") or {}).get(paths[0])
+                sticker_rgba = _group_arch_sticker(hero, _gb) or _rect_sticker(hero)
+                sticker_kind = "hero_group_arch"
+            else:
+                _hrgba, hero_cut_score = cutout_for_card(
+                    hero, box=shot_info.get("hero_box"))
+                if _hrgba is not None:
+                    sticker_rgba = _with_stroke(_hrgba)
+                    sticker_kind = "hero_product"
         except Exception:
             traceback.print_exc()
     sticker_used = sticker_rgba is not None
