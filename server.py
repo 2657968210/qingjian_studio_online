@@ -110,6 +110,18 @@ def email_of(cid, fallback=None):
     return a.get("email") or (m.get(cid) or {}).get("email") or fallback or ("link:" + cid)
 
 
+def _ts_of(s):
+    """服务器本地时间字符串 -> epoch 秒（解析失败返回 None）。
+    账本 created_at 按"服务器本地时间"写入（线上沙箱时区为 UTC，内网/源站为北京时间）。
+    由服务器自己解析自己的本地串得到绝对时间戳，永远正确、老数据同样生效；
+    前端拿到 ts 后按浏览器本地时区渲染，任何部署下显示一致。"""
+    try:
+        import datetime as _dtm
+        return int(_dtm.datetime.fromisoformat(str(s)).timestamp())
+    except Exception:
+        return None
+
+
 def remember_email(cid, email, name=None, plan=None):
     """登录成功时登记远程客户身份（幂等，原子写）。"""
     try:
@@ -203,6 +215,9 @@ RENDER_PATHS = {
     "/api/card-pan", "/api/multi-suite", "/api/scroll-gallery", "/api/four-grid",
     "/api/collage-palette", "/api/three-screen", "/api/decor-show",
     "/api/bw-reveal", "/api/top5", "/api/cameramove/render",
+    # 2026-12-01 补：studio 新模版此前不在名单 → 不扣分、不写生成历史（emily 反馈）
+    "/api/before-after", "/api/carousel", "/api/fast-cut", "/api/zoom-punch",
+    "/api/mix-cut", "/api/moodboard-showcase",
 }
 
 
@@ -389,6 +404,10 @@ GEN_TPL_LABEL = {
     "/api/collage-palette": "Color Palette", "/api/three-screen": "Three Screen",
     "/api/decor-show": "Decor Show", "/api/bw-reveal": "B&W Reveal",
     "/api/top5": "Top Picks", "/api/cameramove/render": "Camera Moves",
+    # 2026-12-01 补：studio 新模版中文名
+    "/api/before-after": "Before-After", "/api/carousel": "New Collection",
+    "/api/fast-cut": "Fast Cut", "/api/zoom-punch": "Zoom Punch",
+    "/api/mix-cut": "Cinematic", "/api/moodboard-showcase": "Moodboard",
 }
 
 # 客户成片归档目录：会话目录被 discard 删除后，历史视频仍可下载。
@@ -2255,6 +2274,7 @@ class Handler(SimpleHTTPRequestHandler):
                             "topup": topup or 0,
                             "generations": gcnt or 0,
                             "last_active": glast or "",
+                            "last_active_ts": _ts_of(glast),
                             "first_seen": a.get("ts") or "",
                         })
                     items.sort(key=lambda x: (x["last_active"] or ""), reverse=True)
@@ -2315,6 +2335,8 @@ class Handler(SimpleHTTPRequestHandler):
                             r["customer_id"],
                             (emap.get(r["customer_id"]) or {}).get("email")))
                         items.append(d)
+                    for _d in items:
+                        _d["ts"] = _ts_of(_d.get("created_at"))
                     items.sort(key=lambda x: (x.get("created_at") or ""), reverse=True)
                     return self.send_json({"ok": True, "points": items[:800]})
                 except Exception as e:
@@ -2515,17 +2537,43 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.send_json({"error": _code, "message": _msg}, 400)
                     return self.send_json({"ok": True, "grant": _res})
                 # batch: {items:[{customer_id,points},...]} 或 {customer_ids:[...],points:N}
+                #        或 {all:true,points:N}（全部账户统一赠送，服务端枚举）
                 _items = _b.get("items")
                 if not isinstance(_items, list):
-                    _ids = _b.get("customer_ids") or []
-                    _pts_each = _b.get("points")
-                    _items = [{"customer_id": _c, "points": _pts_each} for _c in _ids]
+                    if _b.get("all"):
+                        # 全部账户模式：枚举口径与 /api/admin/accounts 完全一致
+                        # （email_map 键 + holds/ledger/generations/topups 出现过的客户）
+                        import sqlite3 as _sq3a
+                        _dba = os.path.join(BASE, "_ledger", "quota.sqlite3")
+                        _ca = _sq3a.connect(_dba, timeout=10)
+                        try:
+                            try:
+                                _emap = json.load(open(
+                                    os.path.join(BASE, "_ledger", "email_map.json"),
+                                    encoding="utf-8"))
+                            except Exception:
+                                _emap = {}
+                            _ids = set(_emap.keys())
+                            for _t in ("holds", "ledger", "generations", "topups"):
+                                for _r in _ca.execute(
+                                        "SELECT DISTINCT customer_id FROM " + _t):
+                                    _ids.add(_r[0])
+                        finally:
+                            _ca.close()
+                        _pts_each = _b.get("points")
+                        _items = [{"customer_id": _c, "points": _pts_each}
+                                  for _c in sorted(_ids)]
+                    else:
+                        _ids = _b.get("customer_ids") or []
+                        _pts_each = _b.get("points")
+                        _items = [{"customer_id": _c, "points": _pts_each} for _c in _ids]
                 if not isinstance(_items, list) or not _items:
                     return self.send_json({"error": "empty_batch",
                                            "message": "没有可赠送的客户"}, 400)
-                if len(_items) > 500:
+                _max_n = 5000 if _b.get("all") else 500
+                if len(_items) > _max_n:
                     return self.send_json({"error": "too_many",
-                                           "message": "单次最多 500 个客户"}, 400)
+                                           "message": "单次最多 %d 个客户" % _max_n}, 400)
                 _done, _failed = [], []
                 for _it in _items:
                     if not isinstance(_it, dict):

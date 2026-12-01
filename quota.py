@@ -82,16 +82,21 @@ class QuotaLedger:
 
     @staticmethod
     def _balance_on(c, customer_id, cap, period):
-        """在同一连接/事务内查余额，避免嵌套连接造成 SQLite 锁竞争。"""
+        """在同一连接/事务内查余额，避免嵌套连接造成 SQLite 锁竞争。
+
+        2026-12-01 客户口径（钱包语义）：充值/赠送积分长期有效，花了不回血。
+        used/held 统计不再按账期过滤——period 仅作为流水记录字段保留供对账，
+        否则每月初已扣分数会自动"回血"（11-30 的 40 分在 12-01 又变可用）。
+        """
         held = c.execute(
             "SELECT COALESCE(SUM(units),0) FROM holds "
-            "WHERE customer_id=? AND period=? AND status='held'",
-            (customer_id, period),
+            "WHERE customer_id=? AND status='held'",
+            (customer_id,),
         ).fetchone()[0]
         used = c.execute(
             "SELECT COALESCE(SUM(units),0) FROM ledger "
-            "WHERE customer_id=? AND period=?",
-            (customer_id, period),
+            "WHERE customer_id=?",
+            (customer_id,),
         ).fetchone()[0]
         return {
             "cap": cap,
