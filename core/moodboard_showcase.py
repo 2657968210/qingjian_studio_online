@@ -65,7 +65,7 @@ FADE_OUT = 0.60                                       # 片尾淡出
 # 2026-11-25 第 4 版口径：模版更名「Wedding Moodboard」，主卡改竖长形状
 # （470×830，经典请柬竖卡比例），仍为照片 _cover 居中裁切，不做合成。
 CARD_W, CARD_H = 470, 830                             # 主卡竖长宽×高
-STK_RATIO = 0.62                                      # 贴纸高 = 主卡高 × 该比例（客户要求放大）
+STK_RATIO = 0.5                                       # 贴纸高 = 主卡高 × 该比例（2026-12-01 客户口径：尽可能少遮挡产品，从 0.62 收紧）
 STROKE_PX = 6                                         # 贴纸白描边
 MAX_PHOTOS = 20                                       # 最多参与的张数（防止超长渲染）
 # 2026-11-26：原来是 MAX_ROTATION = 8 且直接 paths[:8] —— 客户传 9 张以上时
@@ -307,11 +307,12 @@ def _fit_sticker(sticker_rgba, card):
                       interpolation=cv2.INTER_AREA)
 
 
-def _sticker_xy(st, card, overlap=0.5):
-    """贴纸落在与色块对称的右下角：圆心压在主卡右下角，一半外扩。
+def _sticker_xy(st, card, overlap=0.4):
+    """贴纸贴在主卡（版式中间位置的图片）右下角，尽量少遮挡产品。
 
-    overlap=0.5 → 贴纸中心≈主卡右下角。之前的「右下角贴边」写法会把贴纸
-    几乎整块塞进卡片里（实测遮住主卡请柬的右半边），这里改为跨在卡角上。
+    2026-12-01 客户口径第 3 条：「抠图只能放在中间位置图片的右下角，
+    尽可能少一点遮挡住产品」。overlap 从 0.5 降到 0.4 —— 贴纸六成以上
+    悬在卡角外侧，只轻微压住卡面右下角。
     """
     cx, cy, cww, chh = _card_rect(card)
     x = cx + cww - int(round(st.shape[1] * overlap))
@@ -848,7 +849,7 @@ Definitions:
 - scene: venue, aisle, long table, decor with no single pickable product.
 paper_count = how many separate PRINTED PAPER pieces are clearly visible and in focus (0 = none, 1 = one card, 2+ = a suite / multiple pieces). This is the main signal for "is this real stationery product".
 subject_prominence = how much one main subject fills and stands out in the frame (0 = background only, 1 = fills frame).
-isolatable = how cleanly that main subject could be cut out as a standalone sticker: 1 = plain / contrasting background, single object; 0 = same-tone cluttered background, edges blended into the scene.
+isolatable = how cleanly that main subject could be cut out as a standalone sticker: 1 = plain / contrasting background, single object; 0 = same-tone cluttered background, edges blended into the scene. For people photos: judge whether the PERSON is clear enough — if the person is blurry, too small in the frame, facing away, far away, in dim light, or mixed into a crowd, isolatable must be LOW (0~0.3) even if the background is plain.
 product_box = normalized 0..1 [x0,y0,x1,y1] TIGHTLY around that ONE subject (person, cake, bouquet, or the paper suite), with almost no surrounding background. EXCLUDE plates, napkins, tablecloth, candles, chairs, fabric and whole venue scenes. If there is no single isolatable subject, use null."""
 
 
@@ -1071,13 +1072,17 @@ def plan_shot_order(infos, count=None, force_hero=None, imgs=None):
 
     与上传顺序无关，全部按 AI 语义标签 + 质量分决策：
       1. hero（居中主卡）：必须是真纸品请柬（paper_count 越多越优先）。
-         一张请柬都没有时，退到 人物 > 蛋糕 > 花艺，最后才用任意图。
-      2. sticker（右下贴纸）：有人物图优先抠人物（客户口径），其次蛋糕、
-         花艺、非居中的请柬纸品；纯场景一律不抠——GrabCut 在长桌/布幔上
-         只会留下白边残条，正是客户说的「抠图不行」。
+         没有请柬产品时（2026-12-01 客户口径第 4 条），主卡可挑 sign 板、
+         餐桌布置等相关产品（scene/floral 里主体最突出的）——人物/蛋糕
+         不占主卡（蛋糕要走贴纸，人物常不完整）。
+      2. sticker（右下贴纸，2026-12-01 客户口径第 1、2 条）：
+         有蛋糕 → 蛋糕直接做贴纸、绝不放进拼图格位；
+         没有蛋糕 → 人物主体清楚（isolatable>=0.55）才抠，模糊/远景/
+         背对/昏暗的人物一律不抠。sign/请柬/场景仍不抠。
       3. tiles（四格）：按「种类多样性 + 主体突出 + 可抠性」打分挑选，
          同种类第二次出现扣分，近似重复图（平均哈希 ≤14）直接扣穿；
-         绝不复用 hero / sticker 的图，从根上杜绝「同一张图出现两次」。
+         绝不复用 hero / sticker 的图，从根上杜绝「同一张图出现两次」；
+         蛋糕图一律不进格位（图太少填不满四格时才允许垫底）。
       4. 版式微调：把最安静的一张场景图放到右下格——贴纸压在这一格上，
          避免贴纸压在自己的原图或请柬细节上，产生视觉重复。
     """
@@ -1095,33 +1100,45 @@ def plan_shot_order(infos, count=None, force_hero=None, imgs=None):
     elif inv:
         hero = max(inv, key=lambda i: _hero_score(infos[i]))
     else:
-        pool = [i for i in range(n) if _subject_pri(infos[i]) > 0] or list(range(n))
-        hero = max(pool, key=lambda i: (_subject_pri(infos[i]), proms[i], iso[i]))
+        # 2026-12-01 客户口径第 4 条：没有请柬产品时，主卡可挑 sign 板、
+        # 餐桌布置等相关产品（scene/floral 里主体最突出的）。
+        # 人物/蛋糕不占主卡：蛋糕要走贴纸，人物主体常不完整。
+        prod_pool = [i for i in range(n) if kinds[i] in ("scene", "floral")]
+        if prod_pool:
+            hero = max(prod_pool, key=lambda i: (proms[i], iso[i]))
+        else:
+            pool = [i for i in range(n) if _subject_pri(infos[i]) > 0] or list(range(n))
+            hero = max(pool, key=lambda i: (_subject_pri(infos[i]), proms[i], iso[i]))
     used = {hero}
 
-    # ---- 2) 贴纸源：只取识别到的 人物(5) > 蛋糕(4)（2026-11-30 客户口径
-    #         第二次收紧：「只有蛋糕以及人物做抠图，其他的不要做抠图」——
-    #         花艺(3)也出局，带花的欢迎牌/sign 板常被误判成花艺混进来）。
-    #         请柬纸品(2)与纯场景(0)一律不做贴纸 —— 没有这两类主体就宁可
-    #         不贴，绝不按上传顺序兜底抠图。排除 hero 与近似重复。 ----
+    # ---- 2) 贴纸源（2026-12-01 客户口径第 1、2 条）：
+    #   有蛋糕 → 蛋糕直接做贴纸（不再要求 n>=6，也不进拼图格位）；
+    #   没有蛋糕 → 人物主体清楚（isolatable>=0.55）才抠，模糊/远景/
+    #   背对/昏暗的人物一律不抠。sign/请柬纸品/纯场景仍不抠 ——
+    #   绝不按上传顺序兜底抠图。排除 hero 与近似重复。 ----
     sticker = None
-    if n >= 6:      # 5 张时四格要占满，强出贴纸必然重复（客户硬性口径）
-        h_hero = _img_hash(imgs[hero]) if imgs else None
-        cands = sorted((i for i in range(n) if i not in used),
-                       key=lambda i: (_subject_pri(infos[i]), iso[i], proms[i]),
-                       reverse=True)
-        for i in cands:
-            if _subject_pri(infos[i]) < 4:   # <4 = 花艺/请柬/场景，直接出局（有序，后面更小）
+    cake_pool = [i for i in range(n) if i not in used and kinds[i] == "cake"]
+    if cake_pool:
+        sticker = max(cake_pool, key=lambda i: (proms[i], iso[i]))
+    else:
+        person_pool = [i for i in range(n)
+                       if i not in used and kinds[i] == "people"
+                       and iso[i] >= 0.55]          # 人物主体不清楚 → 不抠
+        if person_pool:
+            h_hero = _img_hash(imgs[hero]) if imgs else None
+            for i in sorted(person_pool, key=lambda i: (proms[i], iso[i]), reverse=True):
+                if imgs and _is_dup(_img_hash(imgs[i]), h_hero):
+                    continue
+                sticker = i
                 break
-            if imgs and _is_dup(_img_hash(imgs[i]), h_hero):
-                continue
-            sticker = i
-            break
     if sticker is not None:
         used.add(sticker)
 
     # ---- 3) 四格：按内容打分挑选，种类不重复优先 ----
-    rest = [i for i in range(n) if i not in used]
+    # 蛋糕图一律不进格位（客户口径第 1 条：有蛋糕的直接抠图，不放拼图）；
+    # 只有图太少填不满四格时，才允许蛋糕垫底（见下方补齐）。
+    rest = [i for i in range(n) if i not in used and kinds[i] != "cake"]
+    cake_unused = [i for i in range(n) if i not in used and kinds[i] == "cake"]
     hashes = [_img_hash(b) for b in imgs] if imgs else None
     kind_cnt = {}
     picked = []
@@ -1145,6 +1162,11 @@ def plan_shot_order(infos, count=None, force_hero=None, imgs=None):
         pool.remove(best)
         kind_cnt[kinds[best]] = kind_cnt.get(kinds[best], 0) + 1
     for i in rest:                                        # 图少时补齐
+        if len(picked) >= 4:
+            break
+        if i not in picked:
+            picked.append(i)
+    for i in cake_unused:                                 # 蛋糕最后才垫底（口径：不进拼图）
         if len(picked) >= 4:
             break
         if i not in picked:
@@ -1262,7 +1284,7 @@ def _pick_sticker(srcs, bgrs, sticker, sticker_src, prefer_path=None,
     #   1) 完整人物（头部没被原图裁掉）——直接返回；
     #   2) 蛋糕按语义取最优；
     #   3) 被裁断的人物。
-    rank_of = {5: 0, 4: 1}                   # 主体优先级 -> 语义名次
+    rank_of = {6: 0, 5: 1, 4: 2}             # 主体优先级 -> 语义名次（6=计划选定蛋糕贴纸，2026-12-01）
     kinds = kinds or {}
     subject_rank = subject_rank or {}
     if subject_rank:
@@ -1375,6 +1397,20 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
                              for i in range(len(paths)) if infos[i].get("group_box")}
         kinds_by_path = {paths[i]: infos[i].get("kind")
                          for i in range(len(paths))}
+        # 贴纸主体 rank（2026-12-01 客户口径第 1、2 条）：蛋糕=6（有蛋糕直接抠、
+        # 优先于人物）、人物=5、蛋糕兜底=4；人物主体不清楚（isolatable<0.55）
+        # 降为 0 → 不抠。注意必须在 paths 重排前按原顺序建立映射——原实现在
+        # 重排后才用 paths[i] 配 infos[i]，rank 张冠李戴，会导致蛋糕被跳过、
+        # 贴纸抠错图（2026-12-01 线上成品复查发现的错位 bug）。
+        def _sticker_rank(info):
+            r = _subject_pri(info)
+            if r == 5 and float(info.get("isolatable") or 0) < 0.55:
+                return 0          # 人物主体不清楚：不做抠图（客户口径第 2 条）
+            return r
+        subject_ranks = {paths[i]: _sticker_rank(infos[i])
+                         for i in range(len(paths))}
+        if sticker_path and kinds_by_path.get(sticker_path) == "cake":
+            subject_ranks[sticker_path] = 6   # 计划选定的蛋糕贴纸置顶
         # 用选出的索引重排：hero -> tiles -> 其余（其余进轮播追加）
         ordered = [paths[hero_i]] + [paths[i] for i in tile_is]
         used = set([hero_i] + tile_is)
@@ -1395,8 +1431,7 @@ def render_moodboard(srcs, out_path, ratio="9x16", fps=30, progress=None,
                      "group_paths": group_paths,
                      "group_boxes": group_box_by_path,
                      "kinds_by_path": kinds_by_path,
-                     "subject_ranks": {paths[i]: _subject_pri(infos[i])
-                                       for i in range(len(paths))},
+                     "subject_ranks": subject_ranks,
                      "sticker_has_person": (sticker_path in set(person_paths)
                                             if sticker_path else False),
                      "product_boxes": product_boxes}
