@@ -26,6 +26,9 @@ _ledger/
 data/
 _bak_*.py
 _bak_*/
+_bak_*.html
+_bak_*.js
+_bak_*.json
 _patch_*.py
 _make_fullpack.py
 *.png

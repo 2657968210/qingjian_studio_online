@@ -47,10 +47,11 @@
     document.getElementById("forgot").addEventListener("click", function (ev) {
       ev.preventDefault();
       var ok = window.confirm(
+        (window.jpStudioMsg ? window.jpStudioMsg("Your password is managed on the JanicePaper website.\n\nTo reset it, you'll be taken to JanicePaper.com, where you can recover your password using your registered email address.\n\nContinue to JanicePaper now?") :
         "Your password is managed on the JanicePaper website.\n\n" +
         "To reset it, you'll be taken to JanicePaper.com, where you can recover " +
         "your password using your registered email address.\n\n" +
-        "Continue to JanicePaper now?"
+        "Continue to JanicePaper now?")
       );
       if (ok) window.open("https://www.janicepaper.com/customer/account/forgotpassword/", "_blank", "noopener");
     });
@@ -153,4 +154,5 @@
     }
   })();
 </script>
+<script src="/static/i18n-studio.js"></script>
 </body></html>

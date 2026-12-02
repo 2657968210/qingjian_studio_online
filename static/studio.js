@@ -104,6 +104,11 @@ async function api(path, body) {
   return j;
 }
 
+/* 多语言：显示时翻译（字典见 /static/i18n-studio.js，2026-12-01）。
+   toast/纯文本节点由 i18n-studio.js 的 MutationObserver 自动翻译，
+   这里只处理「英文片段+动态值拼接」的混合行。 */
+const jpT = (s) => (window.jpStudioMsg ? window.jpStudioMsg(String(s)) : String(s));
+
 function toast(msg, ms = 3000) {
   const t = $("#toast");
   t.textContent = msg;
@@ -389,7 +394,7 @@ function openTplPreview(id) {
   // Opened by a click, so the browser allows playback with sound (the sample has music).
   // Should autoplay-with-audio ever be refused, fall back to a muted play rather than nothing.
   v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
-  $("#tplLbCap").textContent = t.name + (movesText(t) ? " · " + movesText(t) : "");
+  $("#tplLbCap").textContent = jpT(t.name) + (movesText(t) ? " · " + jpT(movesText(t)) : "");
   $("#tplLightbox").hidden = false;
 }
 
@@ -942,8 +947,8 @@ function renderRatios() {
     '<button type="button" class="ratio' + (r.id === ST.ratio ? " on" : "") +
     '" data-ratio="' + esc(r.id) + '" aria-pressed="' + (r.id === ST.ratio) + '">' +
       '<span class="rshape ' + r.shape + '" aria-hidden="true"></span>' +
-      '<span class="rname">' + esc(r.name) + (r.id === defaultRatio() ? " \u00B7 Recommended" : "") + "</span>" +
-      '<span class="rdesc">' + esc(r.note) + "</span>" +
+      '<span class="rname">' + esc(jpT(r.name)) + (r.id === defaultRatio() ? " \u00B7 " + jpT("Recommended") : "") + "</span>" +
+      '<span class="rdesc">' + esc(jpT(r.note)) + "</span>" +
     "</button>"
   ).join("");
   const tag = $("#ratioKeep");
@@ -985,9 +990,9 @@ function renderStep4() {
                    : ((t && t.target_secs) || 15);
   const info = $("#voTplInfo");
   if (info) {
-    info.textContent = (t ? t.name + " \u00B7 " : "") +
-      n + (n === 1 ? " photo" : " photos") + " \u00B7 " +
-      secs + "-second video \u00B7 " + (ST.ratio || "9:16");
+    info.textContent = (t ? jpT(t.name) + " \u00B7 " : "") +
+      n + " " + jpT(n === 1 ? "photo" : "photos") + " \u00B7 " +
+      jpT(secs + "-second video") + " \u00B7 " + (ST.ratio || "9:16");
   }
   // Cinematic Cut now offers captions & voiceover like the other templates —
   // the standard step-4 heading/lede applies to it too (set for every template).
@@ -1472,7 +1477,7 @@ async function generate() {
       m.el.classList.add("bad");
       if (i === 0) m.el.scrollIntoView({ behavior: "smooth", block: "center" });
     });
-    toast("请先填写必填文字：" + req.missing.map((m) => REQ_LABEL[m.id] || m.id).join("、"), 4600);
+    toast(jpT("Please fill in the required text: ") + req.missing.map((m) => REQ_LABEL[m.id] || m.id).join(jpT("、")), 4600);
     return;
   }
   // 2026-11-11 用户：上传 BGM 后成片仍是模版默认曲 → 根因之一是选了 "Upload My Own
@@ -1851,7 +1856,7 @@ async function generate() {
       const body = { project: ST.project.id, ratio: ST.ratio, moves: t.seq || [] };
       if (srcs.length >= 2) body.sources = srcs;
       else body.src = srcs[0];
-      setRender(2, "Applying the camera work of \u201C" + esc(t.name) + "\u201D…");
+      setRender(2, "Applying the camera work of \u201C" + esc(jpT(t.name)) + "\u201D…");
       ({ job } = await api("/api/cameramove/render", body));
     }
     const voReq = !!voPayload();   // 2026-11-06: voiceover requested? (surface failures)
@@ -1869,11 +1874,11 @@ async function generate() {
     $("#btnDownload").href = video + (video.indexOf("?") >= 0 ? "&" : "?") + "dl=" + encodeURIComponent(name);
     $("#btnDownload").setAttribute("download", name);
     // Below the video: duration · format · template (+ optional add-ons).
-    $("#resultMeta").textContent = fmt1(secs) + " seconds \u00B7 " + ST.ratio + " \u00B7 " + t.name +
-      (res.captions ? " \u00B7 Captions" : "") +
-      (res.voiceover ? " \u00B7 Voiceover" : "") +
-    (voReq && !res.voiceover ? " \u00B7 Voiceover unavailable" + (res.voiceover_error ? " (" + res.voiceover_error + ")" : "") : "") +
-      (res.branding ? " \u00B7 Logo (branding)" : "");
+    $("#resultMeta").textContent = jpT(fmt1(secs) + " seconds") + " \u00B7 " + ST.ratio + " \u00B7 " + jpT(t.name) +
+      (res.captions ? " \u00B7 " + jpT("Captions") : "") +
+      (res.voiceover ? " \u00B7 " + jpT("Voiceover") : "") +
+    (voReq && !res.voiceover ? " \u00B7 " + jpT("Voiceover unavailable") + (res.voiceover_error ? " (" + res.voiceover_error + ")" : "") : "") +
+      (res.branding ? " \u00B7 " + jpT("Logo (branding)") : "");
     $("#renderBox").hidden = true;
     $("#s4Title").textContent = "Your video is ready";
     $("#s4Lede").textContent = "Preview your video, then download it to share.";

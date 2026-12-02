@@ -129,6 +129,10 @@
   #modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
     background:rgba(34,31,27,.4);padding:20px}
   #modal.on{display:flex}
+  #vmodal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
+    background:rgba(34,31,27,.4);padding:20px}
+  #vmodal.on{display:flex}
+  #vmodal .modal-card{max-width:760px}
   .modal-card{width:100%;max-width:400px;background:var(--surface);border:1px solid var(--line);
     border-radius:14px;padding:26px 28px;box-shadow:0 14px 40px rgba(34,31,27,.16)}
   .modal-card h3{font-size:17px;font-weight:600;margin:0 0 12px}
@@ -207,6 +211,7 @@
     <section data-view="accounts" style="display:none">
       <div class="page-head"><h1>账户</h1><div class="sp"></div>
         <input id="accFilter" class="filter" type="text" placeholder="搜索邮箱 / 客户ID">
+        <button class="btn" id="grantAllBtn" type="button">全部账号加积分</button>
         <button class="btn" data-refresh>刷新</button></div>
       <div class="panel"><div class="ph"><h3>客户列表</h3><div class="sp"></div>
         <span class="hint" id="accCount">—</span></div>
@@ -272,6 +277,16 @@
   </div>
 </div>
 
+<!-- 成片预览弹窗 -->
+<div id="vmodal">
+  <div class="modal-card">
+    <h3>成片预览</h3>
+    <video id="vmPlayer" controls playsinline
+      style="width:100%;max-height:62vh;background:#000;border-radius:10px"></video>
+    <div class="acts"><button class="cancel" id="vmClose" type="button">关 闭</button></div>
+  </div>
+</div>
+
 <script>
 (function(){
   var HOST = location.origin, view = "overview";
@@ -290,6 +305,17 @@
     return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+
       String(d.getDate()).padStart(2,"0")+" "+String(d.getHours()).padStart(2,"0")+
       ":"+String(d.getMinutes()).padStart(2,"0"); }
+  // 优先用绝对时间戳渲染（浏览器本地时区）；无 ts 时退回字符串解析。
+  // 背景：账本 created_at 是"服务器本地时间"，线上沙箱时区为 UTC，直接显示会差 8 小时。
+  function fmtTs(ts,s){
+    if(ts!==null && ts!==undefined && !isNaN(Number(ts))){
+      var d=new Date(Number(ts)*1000);
+      return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+
+        String(d.getDate()).padStart(2,"0")+" "+String(d.getHours()).padStart(2,"0")+
+        ":"+String(d.getMinutes()).padStart(2,"0");
+    }
+    return fmt(s);
+  }
   function showErr(m){ var e=$("err"); e.textContent=m; e.style.display="block"; }
   function clearErr(){ $("err").style.display="none"; }
 
@@ -344,7 +370,8 @@
   // ===== 赠送积分（写操作）=====
   var selected = new Set();          // 勾选的客户 cid
   var grantRows = [];                // 当前列表，供全选/单选回填
-  var pending = null;                // 弹窗待提交 {mode,items}
+  var allAccounts = [];              // 全部账户（不受筛选影响），供"全部账号加积分"
+  var pending = null;                // 弹窗待提交 {mode,items,allCount}
 
   function syncGrantBar(){
     var n=selected.size;
@@ -367,10 +394,15 @@
       });
     });
   }
-  function openModal(mode,items){
-    pending={mode:mode,items:items};
-    var names=items.map(function(x){return x.email||x.customer_id;});
-    var who = names.length===1 ? esc(names[0]) : (names.length+" 个客户：" + esc(names.slice(0,3).join("、")) + (names.length>3?" 等":""));
+  function openModal(mode,items,allCount){
+    pending={mode:mode,items:items,allCount:allCount||0};
+    var who;
+    if(mode==="all"){
+      who="全部账户（共 "+(allCount||0)+" 个，以服务端实际名单为准）";
+    } else {
+      var names=items.map(function(x){return x.email||x.customer_id;});
+      who = names.length===1 ? esc(names[0]) : (names.length+" 个客户：" + esc(names.slice(0,3).join("、")) + (names.length>3?" 等":""));
+    }
     $("mdDesc").innerHTML = "赠送对象：<b>"+who+"</b><br>赠送后额度立即增加，并在积分记录中留痕。";
     $("mdPoints").value=""; $("mdNote").value=""; $("mdMsg").style.display="none";
     $("mdConfirm").disabled=false; $("mdConfirm").textContent="确认赠送";
@@ -385,11 +417,16 @@
       $("mdMsg").textContent="请输入正整数积分"; $("mdMsg").style.display="block"; return;
     }
     var note=$("mdNote").value.trim();
-    var isBatch=pending.mode==="batch";
+    var isBatch=pending.mode!=="single";
     var url=isBatch?"/api/admin/grant/batch":"/api/admin/grant";
-    var body=isBatch
-      ? {items:pending.items.map(function(x){return {customer_id:x.customer_id,points:parseInt(pts,10)};}),note:note}
-      : {customer_id:pending.items[0].customer_id,points:parseInt(pts,10),note:note};
+    var body;
+    if(pending.mode==="all"){
+      body={all:true,points:parseInt(pts,10),note:note};
+    } else if(isBatch){
+      body={items:pending.items.map(function(x){return {customer_id:x.customer_id,points:parseInt(pts,10)};}),note:note};
+    } else {
+      body={customer_id:pending.items[0].customer_id,points:parseInt(pts,10),note:note};
+    }
     $("mdConfirm").disabled=true; $("mdConfirm").textContent="提交中…";
     $("mdMsg").style.display="none";
     fetch(HOST+withSC(url),{method:"POST",credentials:"same-origin",
@@ -419,6 +456,7 @@
     var f=$("accFilter").value.trim().toLowerCase();
     return api("/api/admin/accounts").then(function(j){
       var list=j.accounts||[];
+      allAccounts=list.slice();
       var show=f?list.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
         (x.customer_id||"").toLowerCase().indexOf(f)>=0; }):list;
       $("accCount").textContent=show.length+" / "+list.length+" 个账户";
@@ -439,7 +477,7 @@
             '<span class="mono">'+esc(x.available)+'</span></td>'+
           '<td class="mono">'+esc(x.topup)+'</td>'+
           '<td class="mono">'+esc(x.generations)+'</td>'+
-          '<td class="mono">'+fmt(x.last_active)+'</td>'+
+          '<td class="mono">'+fmtTs(x.last_active_ts,x.last_active)+'</td>'+
           '<td><button class="btn-mini" data-grant-one="'+esc(x.customer_id)+'" data-email="'+esc(x.email||x.customer_id)+'" type="button">赠送</button></td>'+
         '</tr>'; }).join("");
       bindGrantRows(); syncGrantBar();
@@ -459,7 +497,7 @@
         var note=k==="topup"?((x.note?esc(String(x.note).slice(0,70)):("订单 "+esc(x.ref)))+
             (x.plan==="gift"?" · 赠送":(x.plan?" · "+esc(x.plan):""))):
           k==="hold"?("生成中 · "+esc(x.status||"")):("账期 "+esc(x.period||""));
-        return '<tr><td class="mono">'+fmt(x.created_at)+'</td>'+
+        return '<tr><td class="mono">'+fmtTs(x.ts,x.created_at)+'</td>'+
           '<td>'+esc(x.email||x.customer_id)+'<br><span class="mono">'+esc(x.customer_id)+'</span></td>'+
           '<td>'+pill+'</td><td class="mono">'+delta+'</td><td>'+note+'</td>'+
           '<td class="mono" title="'+esc(x.ref)+'">'+esc(String(x.ref||"").slice(0,12))+'…</td></tr>';
@@ -473,9 +511,17 @@
       $("recCount").textContent=list.length+" 条记录";
       if(!list.length){ $("recRows").innerHTML='<tr><td colspan="5" class="empty">暂无生成记录</td></tr>'; return; }
       $("recRows").innerHTML=list.map(function(it){
-        var vid=it.video?'<a href="'+esc(it.video)+'?dl=1" download>下载</a>':
-          '<span class="muted">未关联</span>';
-        return '<tr><td class="mono">'+fmt(it.created_at)+'</td>'+
+        var u=(it.video&&String(it.video).indexOf("/media/")==0)?it.video:null;
+        var vid;
+        if(u){
+          var fname=decodeURIComponent((u.split("?")[0].split("/").pop()||"")||"video.mp4");
+          var dl=withSC(u)+(u.indexOf("?")>=0?"&":"?")+"dl="+encodeURIComponent(fname);
+          vid='<button class="btn-mini" data-prev="'+esc(withSC(u))+'" type="button">预览</button> '+
+              '<a class="btn-mini" style="text-decoration:none" href="'+esc(dl)+'" download="'+esc(fname)+'">下载</a>';
+        } else {
+          vid='<span class="muted">'+esc(it.video||"未关联")+'</span>';
+        }
+        return '<tr><td class="mono">'+fmtTs(it.created_ts,it.created_at)+'</td>'+
           '<td>'+esc(it.email||it.customer_id)+'<br><span class="mono">'+esc(it.customer_id)+'</span></td>'+
           '<td>'+esc(it.template_label||it.template)+'</td>'+
           '<td><span class="pill out">-'+esc(it.points)+'</span></td><td>'+vid+'</td></tr>';
@@ -513,9 +559,28 @@
     if(!items.length){ showToast("请先勾选客户"); return; }
     openModal("batch",items);
   });
+  $("grantAllBtn").addEventListener("click",function(){
+    var n=allAccounts.length;
+    if(!n){ showToast("暂无账户可赠送"); return; }
+    openModal("all",[],n);
+  });
   $("mdCancel").addEventListener("click",closeModal);
   $("mdConfirm").addEventListener("click",submitGrant);
   $("modal").addEventListener("click",function(e){ if(e.target===$("modal")) closeModal(); });
+  // 成片预览弹窗（事件委托：记录列表是动态渲染的）
+  function closeVmodal(){
+    var p=$("vmPlayer"); try{ p.pause(); }catch(_e){}
+    p.removeAttribute("src"); p.load();
+    $("vmodal").classList.remove("on");
+  }
+  document.addEventListener("click",function(e){
+    var b=e.target.closest ? e.target.closest("[data-prev]") : null;
+    if(!b) return;
+    $("vmPlayer").src=b.getAttribute("data-prev");
+    $("vmodal").classList.add("on");
+  });
+  $("vmClose").addEventListener("click",closeVmodal);
+  $("vmodal").addEventListener("click",function(e){ if(e.target===$("vmodal")) closeVmodal(); });
   $("mdPoints").addEventListener("keydown",function(e){ if(e.key==="Enter") submitGrant(); });
   $("ptFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
   $("recFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
