@@ -192,9 +192,12 @@ def translate_texts(texts, lang, cfg=None):
 
 
 def _cfg_api():
-    """取 AI 起稿配置（storyboard_api），供翻译复用同一 key。"""
+    """取 AI 起稿配置（storyboard_api），供翻译复用同一 key。
+    2026-12-02 修复：原来误写 CFG（本模块无此变量，抛 NameError 被吞 → 返回
+    空配置 → 翻译拿不到 key 全部回退英文原文；表现为「配音对、画面文字不对」）。
+    正确全局变量是 CONFIG（顶层含 storyboard_api）。"""
     try:
-        return _ACCOUNT_CFG.get("storyboard_api") or CFG.get("storyboard_api") or {}
+        return CONFIG.get("storyboard_api") or _ACCOUNT_CFG.get("storyboard_api") or {}
     except Exception:
         return {}
 
