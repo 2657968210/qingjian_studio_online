@@ -53,11 +53,11 @@
   /* ---------- 多语言（2026-12-01 定稿）：小球图标 + 6 种语言，localStorage 持久化 ---------- */
   var LANGS = [
     { code: "en", label: "English",   short: "EN" },
-    { code: "zh", label: "中文",       short: "中文" },
     { code: "fr", label: "Français",  short: "FR" },
     { code: "es", label: "Español",   short: "ES" },
     { code: "it", label: "Italiano",  short: "IT" },
-    { code: "pt", label: "Português", short: "PT" }
+    { code: "pt", label: "Português", short: "PT" },
+    { code: "zh", label: "中文",       short: "中文" }
   ];
   var I18N = {
     en: {
@@ -168,23 +168,14 @@
     var v = L[k];
     return v === undefined ? (I18N.en[k] !== undefined ? I18N.en[k] : k) : v;
   }
-  /* 套餐等级名（2026-12-02）：session.plan 是稳定 key（wholesale/standard/trial），
-     按当前界面语言显示，去掉后端 plan_label 里写死的中文「套餐」后缀。 */
+  /* 套餐等级名（2026-12-02）：初期所有账号统一显示 Trial 档位，按界面语言显示译名。
+     去掉后端 plan_label 里写死的中文「套餐」后缀，也不区分 wholesale/standard。 */
   var PLAN_NAMES = {
-    en: { wholesale: "Wholesale", standard: "Standard", trial: "Trial" },
-    zh: { wholesale: "批发", standard: "标准", trial: "试用" },
-    fr: { wholesale: "Grossiste", standard: "Standard", trial: "Essai" },
-    es: { wholesale: "Mayorista", standard: "Estándar", trial: "Prueba" },
-    it: { wholesale: "Ingrosso", standard: "Standard", trial: "Prova" },
-    pt: { wholesale: "Atacado", standard: "Padrão", trial: "Teste" }
+    en: "Trial", zh: "试用", fr: "Essai", es: "Prueba", it: "Prova", pt: "Teste"
   };
   function planName(session) {
-    var pk = (session && session.plan) || "";
     var names = PLAN_NAMES[lang()] || PLAN_NAMES.en;
-    if (pk && names[pk]) return names[pk];
-    /* 兜底：等级名按语言，去掉任何语言写死的「套餐/Plan/Formule」尾巴 */
-    var label = String((session && session.plan_label) || "");
-    return label.replace(/[\s　]*(套餐|Plan|Formule|Plan|Piano|Plano)\s*$/i, "").trim();
+    return names;  /* 初期统一 Trial，跟随界面语言；与后端 plan 无关 */
   }
   function setLang(l) {
     try { localStorage.setItem("jp_studio_lang", l); } catch (e) {}
