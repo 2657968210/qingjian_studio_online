@@ -39,6 +39,62 @@ from PIL import Image, ImageDraw, ImageFont
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 
 DEFAULT_VOICE = "en-US-AriaNeural"
+
+# ---------------------------------------------------------------- 多语言（2026-12-02）
+# 与前端 i18n-studio.js 的 6 语言对齐：en / zh / fr / es / it / pt。
+# edge-tts 音色均为官方 Neural 声音；zh 用晓晓（女声，通用）。
+LANG_VOICES = {
+    "en": "en-US-AriaNeural",
+    "zh": "zh-CN-XiaoxiaoNeural",
+    "fr": "fr-FR-DeniseNeural",
+    "es": "es-ES-ElviraNeural",
+    "it": "it-IT-ElsaNeural",
+    "pt": "pt-BR-FranciscaNeural",
+}
+# AI 起稿 / 字幕兜底用的语言名（写进 system prompt）
+LANG_NAMES = {
+    "en": "English", "zh": "Simplified Chinese", "fr": "French",
+    "es": "Spanish", "it": "Italian", "pt": "Portuguese (Brazil)",
+}
+# 无空格语言（中文/日语等）：字幕拆词与词数裁剪按「字」而非「空格词」计算。
+CJK_LANGS = {"zh", "ja", "ko"}
+
+
+def lang_of(value, default="en"):
+    """把前端传来的 lang 归一到 6 语言键，未知一律回退 en。"""
+    v = str(value or "").strip().lower().replace("_", "-")
+    if not v:
+        return default
+    if v in LANG_VOICES:
+        return v
+    base = v.split("-")[0]
+    return base if base in LANG_VOICES else default
+
+
+def voice_for(lang):
+    return LANG_VOICES.get(lang_of(lang), DEFAULT_VOICE)
+
+
+def lang_name(lang):
+    return LANG_NAMES.get(lang_of(lang), "English")
+
+
+def word_count(text, lang):
+    """按语言计「词」：CJK 按字数，其余按空格分词。用于词预算裁剪。"""
+    s = str(text or "").strip()
+    return len(s) if lang_of(lang) in CJK_LANGS else len(s.split())
+
+
+def trim_words(text, budget, lang):
+    """按语言裁剪到词预算内；CJK 按字符截，空格语言按词截。"""
+    s = str(text or "").strip()
+    if word_count(s, lang) <= budget:
+        return s
+    if lang_of(lang) in CJK_LANGS:
+        return s[:max(1, budget)].rstrip(",;:，；：")
+    return " ".join(s.split()[:max(1, budget)]).rstrip(",;: ")
+
+
 MAX_ATEMPO = 1.12          # 红线：超过听起来不自然
 SUB_SIZE = 48              # 口播字幕字号（按 1920 高）
 CAP_SIZE = 72              # captions 屏幕文字字号（2026-11-11：白底请柬上要看得清）
@@ -465,7 +521,41 @@ CTA_INVITES = {
 }
 
 
-def fallback_three_act(labels, selling, cta):
+FALLBACK_I18N = {
+    "en": {"first": "Here is a closer look at %s, made to be remembered.",
+           "mid": "Every detail is finished by hand, from the first sketch to the final touch.",
+           "view": "Browse the full collection to find your favourite.",
+           "inquire": "Send us a message anytime, we are happy to help.",
+           "samples": "Order a sample set and feel the quality for yourself."},
+    "zh": {"first": "为您细细呈现%s，值得珍藏。",
+           "mid": "从最初的手绘到最后的细节，每一处都精心打磨。",
+           "view": "欢迎浏览完整系列，挑选您心仪的一款。",
+           "inquire": "随时给我们留言，我们很乐意为您服务。",
+           "samples": "索取样品套装，亲身感受品质。"},
+    "fr": {"first": "Découvrez de plus près %s, fait pour être mémorable.",
+           "mid": "Chaque détail est travaillé à la main, du premier croquis à la touche finale.",
+           "view": "Parcourez toute la collection pour trouver votre préféré.",
+           "inquire": "Écrivez-nous à tout moment, nous sommes ravis de vous aider.",
+           "samples": "Commandez un échantillon et jugez la qualité par vous-même."},
+    "es": {"first": "Mira de cerca %s, hecho para recordar.",
+           "mid": "Cada detalle está terminado a mano, desde el primer boceto hasta el toque final.",
+           "view": "Explora la colección completa y encuentra tu favorito.",
+           "inquire": "Escríbenos cuando quieras, estaremos encantados de ayudarte.",
+           "samples": "Pide un juego de muestras y comprueba la calidad."},
+    "it": {"first": "Scopri da vicino %s, creato per essere ricordato.",
+           "mid": "Ogni dettaglio è rifinito a mano, dal primo schizzo all'ultimo tocco.",
+           "view": "Esplora la collezione completa e trova il tuo preferito.",
+           "inquire": "Scrivici quando vuoi, siamo felici di aiutarti.",
+           "samples": "Ordina un campione e valuta la qualità di persona."},
+    "pt": {"first": "Veja de perto %s, feito para ser lembrado.",
+           "mid": "Cada detalhe é finalizado à mão, do primeiro esboço ao toque final.",
+           "view": "Explore a coleção completa e encontre seu favorito.",
+           "inquire": "Escreva-nos a qualquer momento, teremos prazer em ajudar.",
+           "samples": "Peça um kit de amostras e sinta a qualidade."},
+}
+
+
+def fallback_three_act(labels, selling, cta, lang="en"):
     """LLM 起稿失败时的模板兜底（2026-11-05 内网无 ark key 也能出口播）。
 
     背景：内网服务器没配火山 Key（storyboard_api.api_key 为空）→
@@ -473,19 +563,13 @@ def fallback_three_act(labels, selling, cta):
     题材（遵守视觉提示词的同一红线），只复用用户填写的款名 / 卖点 / CTA
     意向；句子短，fit_tempo 会自动对齐窗口语速。
     """
+    F = FALLBACK_I18N.get(lang_of(lang), FALLBACK_I18N["en"])
     names = [str(l or "").strip() for l in (labels or []) if str(l or "").strip()]
-    first = names[0] if names else "our latest pieces"
-    mid = str(selling or "").strip() or (
-        "Every detail is finished by hand, from the first sketch "
-        "to the final touch.")
-    cta_map = {
-        "view": "Browse the full collection to find your favourite.",
-        "inquire": "Send us a message anytime, we are happy to help.",
-        "samples": "Order a sample set and feel the quality for yourself.",
-    }
-    return ["Here is a closer look at %s, made to be remembered." % first,
+    first = names[0] if names else F["mid"]
+    mid = str(selling or "").strip() or F["mid"]
+    return [F["first"] % first,
             mid,
-            cta_map.get(cta, cta_map["view"])]
+            F.get(cta, F["view"])]
 
 
 def beats_for_timeline(opener, seg, secs, n):
@@ -554,7 +638,7 @@ def build_contact_sheet(srcs, sheet_path, cell_w=360):
     return sheet_path
 
 
-def draft_three_act(cfg, srcs, beats, spans, labels, selling, cta, sheet_path, timeout=120):
+def draft_three_act(cfg, srcs, beats, spans, labels, selling, cta, sheet_path, timeout=120, lang="en"):
     """Ark 视觉起稿：给时间线 + 图，产出 hook/selling/cta 三句。失败返回 None。
 
     beats : beats_for_timeline 的输出
@@ -599,7 +683,7 @@ def draft_three_act(cfg, srcs, beats, spans, labels, selling, cta, sheet_path, t
         "them. You are given the photos (left to right, top to bottom) in "
         "playback order. Write the narration as THREE continuous sentences "
         "following the beat structure given. Rules: "
-        "(1) warm, premium, unhurried; English only; "
+        "(1) warm, premium, unhurried; "
         "(2) each sentence MUST respect its word budget - it plays over that "
         "window only; "
         "(3) do NOT list item names inside the narration - the voiceover "
@@ -608,7 +692,8 @@ def draft_three_act(cfg, srcs, beats, spans, labels, selling, cta, sheet_path, t
         "materials); never invent products, prices, or contact channels; "
         "(5) respond with ONLY a JSON object, no code fences: "
         "{\"hook\": \"...\", \"selling\": \"...\", \"cta\": \"...\"}"
-    )
+    ) + (" Write the narration ONLY in %s; keep each sentence within its "
+         "word budget even in that language." % lang_name(lang))
     user = ("Playback timeline of the finished video:\n" + tl +
             "\n\nWrite the three narration sentences now.")
     try:
@@ -626,8 +711,8 @@ def draft_three_act(cfg, srcs, beats, spans, labels, selling, cta, sheet_path, t
 
 def voiceover_on_rendered(video_in, out_path, srcs, opener, seg, secs, labels,
                           selling, cta, cfg, progress=None, fallback_bgm=None,
-                          duck=0.20, voice=DEFAULT_VOICE, beats=None,
-                          sub_pos="lower"):
+                          duck=0.20, voice=None, beats=None,
+                          sub_pos="lower", lang="en"):
     """对已渲染成片（通常已含 BGM）追加三段式口播 + 字幕。
 
     opener/seg/secs 取自渲染结果；labels 是成片上实际显示的款式名。
@@ -652,11 +737,12 @@ def voiceover_on_rendered(video_in, out_path, srcs, opener, seg, secs, labels,
     spans = [(owner(b[1]), owner(max(b[1], b[2] - 0.01))) for b in beats]
     sheet = os.path.join(os.path.dirname(os.path.abspath(out_path)), "_vo_contact.jpg")
     build_contact_sheet(srcs, sheet)
-    lines = draft_three_act(cfg, srcs, beats, spans, labels, selling, cta, sheet)
+    lines = draft_three_act(cfg, srcs, beats, spans, labels, selling, cta, sheet,
+                            lang=lang)
     if not lines:
         # 2026-11-05：LLM 起稿失败（无 ark key / 不可达）→ 模板兜底，
         # 只要有 edge-tts 出网能力就照样出口播，不再整段放弃。
-        lines = fallback_three_act(labels, selling, cta)
+        lines = fallback_three_act(labels, selling, cta, lang=lang)
     # 2026-11-06 修复：按各段窗口词预算裁剪，保证每句口播能塞进时间窗。
     # 根因：模型常超出预算，超窗音频即使 atempo 1.12 也放不下 → 跨句重叠，
     # 听感像「重复音」、字幕错乱（build_cues 兜底）。裁到预算内后语速自然落窗。
@@ -668,44 +754,57 @@ def voiceover_on_rendered(video_in, out_path, srcs, opener, seg, secs, labels,
         if not line:
             trimmed.append(line)
             continue
-        ws = line.split()
         b = budgets[i] if i < len(budgets) else 12
-        if len(ws) > b:
-            line = " ".join(ws[:b]).rstrip(",;: ")
+        line = trim_words(line, b, lang)
         trimmed.append(line)
     lines = trimmed
     starts = [b[1] for b in beats]
+    # 2026-12-02：音色按语言自动选（调用方未显式指定 voice 时）
+    use_voice = voice or voice_for(lang)
     return apply_voiceover(video_in, lines, starts, out_path,
-                           bgm=fallback_bgm, duck=duck, voice=voice,
+                           bgm=fallback_bgm, duck=duck, voice=use_voice,
                            progress=progress, sub_pos=sub_pos)
 
 
 # ---------------------------------------------------------------- captions（屏幕文字）
 CAPTION_FALLBACK = "Wedding invitations, crafted with care"
+# 各语言兜底屏幕文案（LLM 不可用时的最后防线，仍是对应语言）
+CAPTION_FALLBACK_I18N = {
+    "en": "Wedding invitations, crafted with care",
+    "zh": "精心打造的婚礼请柬",
+    "fr": "Faire-part de mariage, façonnés avec soin",
+    "es": "Invitaciones de boda, hechas con esmero",
+    "it": "Inviti di nozze, realizzati con cura",
+    "pt": "Convites de casamento, feitos com cuidado",
+}
 
 
-def draft_caption_line(cfg, srcs, sheet_path=None, timeout=60):
+def caption_fallback(lang="en"):
+    return CAPTION_FALLBACK_I18N.get(lang_of(lang), CAPTION_FALLBACK)
+
+
+def draft_caption_line(cfg, srcs, sheet_path=None, timeout=60, lang="en"):
     """为无原生屏幕文字的模版（Product Spotlight / Colour Inspiration）
-    起稿一句简短产品介绍（≤10 词）。失败返回 CAPTION_FALLBACK，绝不抛错。"""
+    起稿一句简短产品介绍（≤10 词）。失败返回按语言给的兜底句，绝不抛错。"""
     import tempfile
     import traceback
     from core.showcase import chat_vision
     srcs = [s for s in (srcs or []) if s][:4]
     if not srcs:
-        return CAPTION_FALLBACK
+        return caption_fallback(lang)
     sheet = sheet_path or os.path.join(tempfile.gettempdir(), "_wb_cap_sheet.jpg")
     try:
         build_contact_sheet(srcs, sheet)
     except Exception:
         traceback.print_exc()
-        return CAPTION_FALLBACK
+        return caption_fallback(lang)
     sys_prompt = (
         "You are a copywriter for short vertical wedding-invitation promo videos. "
         "You are given the product photo(s). Write ONE short on-screen caption "
         "line (maximum 10 words) that introduces the product: warm, premium, "
-        "concrete. English only. No hashtags, no quotes, no emoji, no exclamation. "
+        "concrete. No hashtags, no quotes, no emoji, no exclamation. "
         "Respond with ONLY a JSON object, no code fences: {\"line\": \"...\"}"
-    )
+    ) + (" Write the caption ONLY in %s, within 10 words." % lang_name(lang))
     user = "Write the single on-screen caption line now."
     try:
         txt, _u, _e = chat_vision(cfg, sys_prompt, user, sheet,
@@ -713,11 +812,11 @@ def draft_caption_line(cfg, srcs, sheet_path=None, timeout=60):
         m = re.search(r"\{.*\}", txt or "", re.S)
         j = json.loads(m.group(0)) if m else {}
         line = str(j.get("line") or "").strip().strip('"').strip()
-        if line and len(line.split()) <= 14:
+        if line and word_count(line, lang) <= 14:
             return line
     except Exception:
         traceback.print_exc()
-    return CAPTION_FALLBACK
+    return caption_fallback(lang)
 
 
 def apply_caption(video_in, out_path, line, progress=None, sub_pos="upper",

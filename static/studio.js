@@ -94,8 +94,18 @@ function isMoodboardTpl() {
 /* ---------------- tiny helpers ---------------- */
 
 async function api(path, body) {
-  const opt = body
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+  // 2026-12-02 多语言：出片请求带上当前界面语言，后端据此起稿口播/字幕并翻译手填文案。
+  // 语言键与右上角切换器共用 localStorage jp_studio_lang；未知/未设置一律 en。
+  let payload = body;
+  if (payload && typeof payload === "object" && !(payload instanceof FormData)
+      && !(payload instanceof Blob) && !Array.isArray(payload)) {
+    let _lang = "en";
+    try { _lang = localStorage.getItem("jp_studio_lang") || "en"; } catch (e) {}
+    if (!["en", "zh", "fr", "es", "it", "pt"].includes(_lang)) _lang = "en";
+    payload = Object.assign({}, payload, { lang: _lang });
+  }
+  const opt = payload
+    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
     : {};
   const r = await fetch(path, opt);
   let j = {};

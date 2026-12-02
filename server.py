@@ -110,6 +110,95 @@ def email_of(cid, fallback=None):
     return a.get("email") or (m.get(cid) or {}).get("email") or fallback or ("link:" + cid)
 
 
+# ---------------------------------------------------------------- 多语言（2026-12-02）
+# 客户手填文案（标题/卖点/CTA/字幕文本）按所选语言自动翻译。
+# 走与 AI 起稿同一套火山方舟 key，纯文本 chat/completions；失败一律回退原文，
+# 绝不让翻译错误阻断出片。翻译只作用于出片请求、只在 lang != en 时执行。
+_I18N_TEXT_FIELDS = (
+    "title", "title1", "title2", "title_main", "title_sub", "subtitle",
+    "text", "selling", "cta_text", "headline",
+)
+_I18N_LABELS = {  # 与前端 i18n / voiceover.LANG_NAMES 对齐
+    "en": "English", "zh": "Simplified Chinese", "fr": "French",
+    "es": "Spanish", "it": "Italian", "pt": "Portuguese (Brazil)",
+}
+
+
+def _norm_lang(v):
+    s = str(v or "").strip().lower().replace("_", "-")
+    if s in _I18N_LABELS:
+        return s
+    b = s.split("-")[0]
+    return b if b in _I18N_LABELS else "en"
+
+
+def translate_texts(texts, lang, cfg=None):
+    """把一组文本翻成目标语言；返回与输入等长的列表（失败项原样回退）。
+    texts: 字符串列表；lang: 6 语言键；cfg: 方舟配置（缺省取 storyboard_api）。
+    """
+    lang = _norm_lang(lang)
+    vals = [str(x or "") for x in (texts or [])]
+    if lang == "en" or not any(vals):
+        return vals
+    if not any(v.strip() for v in vals):
+        return vals
+    try:
+        import urllib.request as _uq
+        import urllib.error as _ue
+        _cfg = cfg or _cfg_api()
+        key = str((_cfg or {}).get("api_key") or "").strip()
+        if not key:
+            return vals
+        base = str((_cfg or {}).get("endpoint") or "").strip().rstrip("/") or \
+            "https://ark.cn-beijing.volces.com/api/v3"
+        for suf in ("/chat/completions", "/images/generations", "/contents/generations/tasks"):
+            if base.endswith(suf):
+                base = base[: -len(suf)]
+                break
+        try:
+            _model = showcase.PLANNER_MODELS.get("fast") or "doubao-seed-2-0-mini-260428"
+        except Exception:
+            _model = "doubao-seed-2-0-mini-260428"
+        payload = {
+            "model": _model,
+            "temperature": 0.2,
+            "max_tokens": 600,
+            "messages": [
+                {"role": "system", "content":
+                 "You are a translation engine for short marketing copy on product videos. "
+                 "Translate each numbered line into %s. Keep it warm, premium, concise, "
+                 "and the same line count. Preserve numbers, symbols, proper nouns and "
+                 "line breaks. Return ONLY a JSON object: {\"lines\": [\"...\", \"...\"]}."
+                 % _I18N_LABELS.get(lang, "English")},
+                {"role": "user", "content":
+                 "Translate these %d lines:\n%s" % (len(vals),
+                     "\n".join("%d. %s" % (i + 1, v) for i, v in enumerate(vals)))},
+            ],
+        }
+        req = _uq.Request(base + "/chat/completions",
+                          data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                          headers={"Authorization": "Bearer " + key,
+                                   "Content-Type": "application/json"}, method="POST")
+        with _uq.urlopen(req, timeout=45) as r:
+            j = json.loads(r.read().decode("utf-8"))
+        txt = ((j.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        m = re.search(r"\{.*\}", txt, re.S)
+        out = (json.loads(m.group(0)).get("lines") if m else None) or []
+        if isinstance(out, list) and len(out) == len(vals):
+            return [str(x or "").strip() or vals[i] for i, x in enumerate(out)]
+    except BaseException:              # 红线：翻译失败绝不阻断出片
+        traceback.print_exc()
+    return vals
+
+
+def _cfg_api():
+    """取 AI 起稿配置（storyboard_api），供翻译复用同一 key。"""
+    try:
+        return _ACCOUNT_CFG.get("storyboard_api") or CFG.get("storyboard_api") or {}
+    except Exception:
+        return {}
+
+
 def _ts_of(s):
     """服务器本地时间字符串 -> epoch 秒（解析失败返回 None）。
     账本 created_at 按"服务器本地时间"写入（线上沙箱时区为 UTC，内网/源站为北京时间）。
@@ -1852,11 +1941,79 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # ---- 2026-12-02 多语言包装：19 处口播/起稿调用统一注入语言，避免逐个改动 ----
+    def _vo(self, *a, **kw):
+        """voiceover_on_rendered 的语言注入包装（voice 交由库按语言自动选）。"""
+        from core import voiceover as _vo_lib
+        kw.setdefault("lang", getattr(self, "_lang", "en"))
+        return _vo_lib.voiceover_on_rendered(*a, **kw)
+
+    def _capline(self, *a, **kw):
+        """draft_caption_line 的语言注入包装。"""
+        from core import voiceover as _vo_lib
+        kw.setdefault("lang", getattr(self, "_lang", "en"))
+        return _vo_lib.draft_caption_line(*a, **kw)
+
     def read_body_json(self):
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0:
+            self._lang = "en"
             return {}
-        return json.loads(self.rfile.read(n).decode("utf-8"))
+        body = json.loads(self.rfile.read(n).decode("utf-8"))
+        # 2026-12-02 多语言：记下本次请求语言，供口播/字幕/AI 起稿使用。
+        # 只翻译「出片请求」（body 带 lang 且命中文本字段），后台/登录接口不受影响。
+        try:
+            lang = _norm_lang(body.get("lang"))
+            self._lang = lang
+            if lang != "en" and isinstance(body, dict):
+                # 判定「出片请求」= body 带 lang 且含任一可翻译文本字段；
+                # 不绑定 RENDER_PATHS（那是扣分名单，语义不同，且新端点可能漏登记）。
+                # 后台/登录/配置接口 body 不含这些字段，天然不受影响。
+                _translatable = [k for k in _I18N_TEXT_FIELDS
+                                 if isinstance(body.get(k), str) and body[k].strip()]
+                # captions 有两种形态：字符串列表 或 {on,text} 对象
+                cap = body.get("captions")
+                cap_idxs = []
+                if isinstance(cap, list):
+                    cap_idxs = [i for i, x in enumerate(cap)
+                                if isinstance(x, str) and x.strip()]
+                _cap_obj_text = False
+                if isinstance(cap, dict) and isinstance(cap.get("text"), str) \
+                        and cap["text"].strip():
+                    _cap_obj_text = True
+                # labels = 款式名牌，会烧录到画面上，也随语言翻译
+                labels = body.get("labels")
+                label_idxs = []
+                if isinstance(labels, list):
+                    label_idxs = [i for i, x in enumerate(labels)
+                                  if isinstance(x, str) and x.strip()]
+                if _translatable or cap_idxs or _cap_obj_text or label_idxs:
+                    flat = [body[k] for k in _translatable]
+                    if isinstance(cap, list):
+                        flat += [cap[i] for i in cap_idxs]
+                    elif _cap_obj_text:
+                        flat += [cap["text"]]
+                    if isinstance(labels, list):
+                        flat += [labels[i] for i in label_idxs]
+                    done = translate_texts(flat, lang)
+                    p = 0
+                    for k in _translatable:
+                        body[k] = done[p]
+                        p += 1
+                    if isinstance(cap, list):
+                        for i in cap_idxs:
+                            cap[i] = done[p]
+                            p += 1
+                    elif _cap_obj_text:
+                        cap["text"] = done[p]
+                        p += 1
+                    if isinstance(labels, list):
+                        for i in label_idxs:
+                            labels[i] = done[p]
+                            p += 1
+        except BaseException:            # 翻译异常绝不阻断出片
+            traceback.print_exc()
+        return body
 
     def read_body_bytes(self, max_mb=200):
         n = int(self.headers.get("Content-Length") or 0)
@@ -3580,7 +3737,7 @@ class Handler(SimpleHTTPRequestHandler):
                             from core import voiceover as _volib
                             _line = str(_cap.get("text") or "").strip()
                             if not _line:
-                                _line = _volib.draft_caption_line(
+                                _line = self._capline(
                                     cfg, list(_srcs_in), sheet_path=os.path.join(out_dir, "_cap_contact.jpg"))
                             _cap_out = out + ".cap.mp4"
                             job_progress(jid, 90, 100, "Adding on-screen text")
@@ -3600,7 +3757,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, list(_srcs_in), 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -3727,7 +3884,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs,
                                 res.get("opener") or 0.0, res.get("seg") or secs,
                                 secs, res.get("labels") or labels,
@@ -3836,7 +3993,7 @@ class Handler(SimpleHTTPRequestHandler):
                             from core import voiceover as _volib
                             _line = str(_cap.get("text") or "").strip()
                             if not _line:
-                                _line = _volib.draft_caption_line(
+                                _line = self._capline(
                                     cfg, srcs, sheet_path=os.path.join(out_dir, "_cap_contact.jpg"))
                             _cap_out = out + ".cap.mp4"
                             job_progress(jid, 94, 100, "Adding on-screen text")
@@ -3857,7 +4014,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0,
                                 secs / float(max(1, len(srcs))), secs, [],
                                 str(_vo.get("selling") or "").strip(),
@@ -3975,7 +4132,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -4171,7 +4328,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -4381,7 +4538,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(vo.get("selling") or "").strip(),
                                 str(vo.get("cta") or "view").strip(),
@@ -4476,7 +4633,7 @@ class Handler(SimpleHTTPRequestHandler):
                         if not cap_text:
                             try:
                                 from core import voiceover as _volib
-                                cap_text = _volib.draft_caption_line(
+                                cap_text = self._capline(
                                     dict(CONFIG.get("storyboard_api") or {}), srcs,
                                     sheet_path=os.path.join(out_dir, "_cap_sheet.jpg"))
                             except BaseException:
@@ -4517,7 +4674,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -4586,7 +4743,7 @@ class Handler(SimpleHTTPRequestHandler):
                         try:
                             from core import voiceover as _volib
                             _cfg = dict(CONFIG.get("storyboard_api") or {})
-                            out["line"] = _volib.draft_caption_line(_cfg, srcs, timeout=25)
+                            out["line"] = self._capline(_cfg, srcs, timeout=25)
                         except BaseException:
                             traceback.print_exc()
                 return self.send_json(out)
@@ -4648,7 +4805,7 @@ class Handler(SimpleHTTPRequestHandler):
                             _line = str(_cap.get("text") or "").strip()
                             if not _line:
                                 _cfg = dict(CONFIG.get("storyboard_api") or {})
-                                _line = _volib.draft_caption_line(_cfg, srcs)
+                                _line = self._capline(_cfg, srcs)
                             _cap_out = out + ".cap.mp4"
                             job_progress(jid, 88, 100, "Burning on-screen text")
                             cap_meta = _volib.apply_caption(out, _cap_out, _line,
@@ -4688,7 +4845,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -4792,7 +4949,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -4895,7 +5052,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -4988,7 +5145,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -5085,7 +5242,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -5206,7 +5363,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -5340,7 +5497,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
@@ -5495,7 +5652,7 @@ class Handler(SimpleHTTPRequestHandler):
                                              100, msg or "Adding voiceover")
 
                             _vo_out = out + ".vo.mp4"
-                            vo_meta = _volib.voiceover_on_rendered(
+                            vo_meta = self._vo(
                                 out, _vo_out, srcs, 0.0, secs, secs, [],
                                 str(_vo.get("selling") or "").strip(),
                                 str(_vo.get("cta") or "view").strip(),
