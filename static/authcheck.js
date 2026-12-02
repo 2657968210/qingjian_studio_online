@@ -168,6 +168,24 @@
     var v = L[k];
     return v === undefined ? (I18N.en[k] !== undefined ? I18N.en[k] : k) : v;
   }
+  /* 套餐等级名（2026-12-02）：session.plan 是稳定 key（wholesale/standard/trial），
+     按当前界面语言显示，去掉后端 plan_label 里写死的中文「套餐」后缀。 */
+  var PLAN_NAMES = {
+    en: { wholesale: "Wholesale", standard: "Standard", trial: "Trial" },
+    zh: { wholesale: "批发", standard: "标准", trial: "试用" },
+    fr: { wholesale: "Grossiste", standard: "Standard", trial: "Essai" },
+    es: { wholesale: "Mayorista", standard: "Estándar", trial: "Prueba" },
+    it: { wholesale: "Ingrosso", standard: "Standard", trial: "Prova" },
+    pt: { wholesale: "Atacado", standard: "Padrão", trial: "Teste" }
+  };
+  function planName(session) {
+    var pk = (session && session.plan) || "";
+    var names = PLAN_NAMES[lang()] || PLAN_NAMES.en;
+    if (pk && names[pk]) return names[pk];
+    /* 兜底：等级名按语言，去掉任何语言写死的「套餐/Plan/Formule」尾巴 */
+    var label = String((session && session.plan_label) || "");
+    return label.replace(/[\s　]*(套餐|Plan|Formule|Plan|Piano|Plano)\s*$/i, "").trim();
+  }
   function setLang(l) {
     try { localStorage.setItem("jp_studio_lang", l); } catch (e) {}
     rerender();
@@ -356,7 +374,7 @@
         '<div style="min-width:0"><div style="font:600 13px Inter,system-ui,sans-serif;color:var(--ink,#221f1b);' +
         'overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + attrEscape(email) + '</div>' +
         '<div style="font:500 11px Inter,system-ui,sans-serif;color:var(--ink-2,#6b655c);margin-top:2px">' +
-        attrEscape((session && session.plan_label) || "") + '</div></div></div>' +
+        attrEscape(planName(session)) + '</div></div></div>' +
         '<div style="margin-top:14px;padding:12px;border:1px solid var(--line,#efe9dd);border-radius:4px;' +
         'background:var(--paper,#faf7f0)">' +
         '<div style="display:flex;justify-content:space-between;align-items:baseline">' +

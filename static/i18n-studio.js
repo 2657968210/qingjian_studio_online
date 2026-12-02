@@ -63,6 +63,12 @@
     ["Pairs full views with close-ups", "整体图与特写搭配展示", "Associe vues d'ensemble et gros plans", "Combina vistas completas con primeros planos", "Abbina viste complete a primi piani", "Combina vistas completas com close-ups"],
     ["Shows your pieces in styled scenes", "在布置好的场景中展示你的单品", "Présente vos pièces dans des scènes mises en scène", "Muestra tus piezas en escenas ambientadas", "Mostra i tuoi pezzi in scene allestite", "Mostra suas peças em cenários estilizados"],
 
+    /* 模板卡按钮 / 选中态 / 预览（2026-12-02 补） */
+    ["Use Template", "使用模板", "Utiliser le modèle", "Usar la plantilla", "Usa il modello", "Usar o modelo"],
+    ["Selected", "已选择", "Sélectionné", "Seleccionado", "Selezionato", "Selecionado"],
+    ["✓ Selected", "✓ 已选择", "✓ Sélectionné", "✓ Seleccionado", "✓ Selezionato", "✓ Selecionado"],
+    ["Preview", "预览", "Aperçu", "Vista previa", "Anteprima", "Visualização"],
+
     /* 视频用途（推荐下拉） */
     ["Product Showcase", "产品展示", "Vitrine produits", "Vitrina de productos", "Vetrina prodotti", "Vitrine de produtos"],
     ["Product Collection", "产品系列", "Collection de produits", "Colección de productos", "Collezione di prodotti", "Coleção de produtos"],
