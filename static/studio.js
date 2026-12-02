@@ -27,6 +27,8 @@ const ST = {
   paletteCols: null, // Color Palette Showcase: editable swatches [{name, hex}] from /api/palette-preview
   _recogDone: {},     // paths already sent for auto-label recognition (avoid duplicate calls)
   _recogPend: {},     // paths currently being recognized (show "Recognizing…" placeholder)
+  _autoLabel: {},     // 2026-12-02: index -> 自动识别产生的 label 原文（用于判断用户是否手改）
+  _labelLang: null,   // 2026-12-02: 自动识别 label 所用的界面语言；切语言时重识别
   template: null,    // selected template object
   ratio: "9:16",     // output format
   busy: false,
@@ -842,6 +844,8 @@ async function recognizeLabels() {
       if (!it) return;
       if (lab && !ST.labels[it.i]) {
         ST.labels[it.i] = lab;
+        ST._autoLabel[it.i] = lab;   // 标记自动识别值，切语言时可安全重识别
+        try { ST._labelLang = localStorage.getItem("jp_studio_lang") || "en"; } catch (e) {}
         const inp = document.querySelector('.name-input[data-i="' + it.i + '"]');
         if (inp) inp.value = lab;
       }
@@ -2171,7 +2175,11 @@ function bind() {
     if (!el) return;
     const i = parseInt(el.dataset.i, 10);
     if (isNaN(i)) return;
-    if (el.dataset.act === "label") ST.labels[i] = el.value;
+    if (el.dataset.act === "label") {
+      ST.labels[i] = el.value;
+      // 用户手改后不再视为自动识别值，切语言时保留用户输入
+      if (el.value !== ST._autoLabel[i]) delete ST._autoLabel[i];
+    }
     else if (el.dataset.act === "sku") ST.skus[i] = el.value;
     else if (el.dataset.act === "num") ST.nums[i] = el.value;
     else if (el.dataset.act === "cap") ST.caps[i] = el.value;
@@ -2291,3 +2299,35 @@ window.__studio = { ST, RATIOS, goStep, addFiles, generate, gotoStep2, gotoStep3
     return openSession().then(function () { renderPhotos(); updateGenBtn(); return true; });
   }
 };
+
+/* 2026-12-02 多语言：界面语言切换后，自动识别的款式名牌需按新语言重新识别。
+   authcheck.js 的 setLang() 会调 window.__jpApplyStudioLang()；这里包装它，
+   仅在「自动识别值未被用户手改」时清空并重识别，绝不覆盖用户输入。 */
+(function hookLangForLabels() {
+  let _orig = window.__jpApplyStudioLang;
+  let _tries = 0;
+  function install() {
+    if (!window.__jpApplyStudioLang && _tries++ < 40) { setTimeout(install, 50); return; }
+    _orig = window.__jpApplyStudioLang;
+    window.__jpApplyStudioLang = function () {
+      if (_orig) _orig.apply(this, arguments);
+      let cur = "en";
+      try { cur = localStorage.getItem("jp_studio_lang") || "en"; } catch (e) {}
+      if (ST._labelLang && ST._labelLang !== cur) {
+        // 清空自动识别（且未被手改）的 label → 触发重新识别
+        let changed = false;
+        ST.photos.forEach((p, i) => {
+          if (ST._autoLabel[i] !== undefined && ST.labels[i] === ST._autoLabel[i]) {
+            ST.labels[i] = "";
+            delete ST._autoLabel[i];
+            delete ST._recogDone[p.path];
+            changed = true;
+          }
+        });
+        ST._labelLang = cur;
+        if (changed) { renderPhotos(); recognizeLabels(); }
+      }
+    };
+  }
+  install();
+})();

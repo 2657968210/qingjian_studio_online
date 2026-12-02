@@ -5714,6 +5714,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if not all(self._owns_path(s) for s in srcs):
                     return self.send_json({"error": "forbidden"}, 403)
                 jid = new_job("recognize_labels")
+                # 2026-12-02 多语言：识别出的款式名牌按界面语言生成。
+                # read_body_json() 已把本次请求 lang 记到 self._lang；闭包执行时
+                # self 可能已切到别的请求，故先在闭包外取成局部值。
+                _recog_lang = getattr(self, "_lang", "en") or "en"
 
                 def work():
                     from concurrent.futures import ThreadPoolExecutor
@@ -5727,7 +5731,7 @@ class Handler(SimpleHTTPRequestHandler):
                     # 视觉调用是纯 IO，线程池并行后总耗时 ≈ 最慢一张（~12s）。
                     def one(src):
                         try:
-                            return recog_label.analyze_one(cfg, src)
+                            return recog_label.analyze_one(cfg, src, lang=_recog_lang)
                         except BaseException:
                             return {"label": "", "shot": "auto", "focus": None}
 

@@ -25,7 +25,7 @@ SYSTEM = (
     "for a short video template. For each photo do four things and respond with "
     "ONLY a JSON object (no code fences, no extra text): "
     '{"printed": <exact printed text on THE PRODUCT CARD, or "" if none>, '
-    '"caption": <short English design tag, max 4 words, e.g. "Gold Foil Wreath">, '
+    '"caption": <short design tag in the REQUESTED LANGUAGE, max 4 words, e.g. "Gold Foil Wreath">, '
     '"shot": <one of "detail" | "full" | "rotate">, '
     '"focus": <if shot=="detail", the normalized bounding box [x0,y0,x1,y1] of the '
     "single most important detail that BELONGS TO THE PRODUCT CARD (printed name / "
@@ -56,9 +56,34 @@ SYSTEM = (
     "the card) that looks good spinning around its center. "
     "The first photo is the hero opening — prefer 'rotate' for it unless it is clearly "
     "a zoomed-in detail shot. "
-    "Prefer English. If printed text is non-Latin, still put the exact original in "
-    "'printed' and provide an English 'caption'."
+    "If printed text is non-Latin, still put the exact original in 'printed'. "
+    "The 'caption' MUST be written in the REQUESTED LANGUAGE (see the user message)."
 )
+
+# 2026-12-02 多语言：识别出的款式名牌(caption)按界面语言生成。
+# 语言名与 voiceover.LANG_NAMES / server._I18N_LABELS 对齐。
+_LANG_NAMES = {
+    "en": "English", "zh": "Simplified Chinese", "fr": "French",
+    "es": "Spanish", "it": "Italian", "pt": "Portuguese (Brazil)",
+}
+
+
+def _lang_of(value):
+    v = str(value or "").strip().lower().replace("_", "-")
+    if v in _LANG_NAMES:
+        return v
+    b = v.split("-")[0]
+    return b if b in _LANG_NAMES else "en"
+
+
+def system_for(lang="en"):
+    """按语言补全 SYSTEM prompt（英文原样，其余追加语言要求）。"""
+    lg = _lang_of(lang)
+    if lg == "en":
+        return SYSTEM
+    return SYSTEM + (" Write the 'caption' ONLY in %s (max 4 words). "
+                     "Keep 'printed' exactly as printed on the card."
+                     % _LANG_NAMES[lg])
 
 
 def _parse(txt):
@@ -140,15 +165,16 @@ def pick_focus(j):
     return safe_detail_focus(j.get("focus"))
 
 
-def analyze_one(cfg, image_path, model=None):
+def analyze_one(cfg, image_path, model=None, lang="en"):
     """对单张图调用视觉模型，返回 {label, shot, focus} 三元组（不抛异常）。
 
     失败（网络 / key / 超时）一律返回空 label + 'auto' + None，
     绝不阻断用户的手动输入与成片生成。
+    lang: 界面语言，caption 按此语言生成（2026-12-02）；印刷专名 printed 保持原文。
     """
     try:
         txt, _u, _e = chat_vision(
-            cfg, SYSTEM, "Return the JSON now.", image_path,
+            cfg, system_for(lang), "Return the JSON now.", image_path,
             model=model, max_tokens=220, temperature=0.2, timeout=120)
     except Exception:
         return {"label": "", "shot": "auto", "focus": None}
@@ -160,6 +186,6 @@ def analyze_one(cfg, image_path, model=None):
     }
 
 
-def recognize_one(cfg, image_path, model=None):
+def recognize_one(cfg, image_path, model=None, lang="en"):
     """向后兼容：只返回名牌字符串（detail / full / rotate 判别请改用 analyze_one）。"""
-    return analyze_one(cfg, image_path, model=model)["label"]
+    return analyze_one(cfg, image_path, model=model, lang=lang)["label"]
