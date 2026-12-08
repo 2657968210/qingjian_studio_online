@@ -3,295 +3,358 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>管理后台 · Studio</title>
+<title>基础运镜 · 运营后台</title>
 <style>
-  :root{
-    --ink:#221f1b;--ink-2:#6b655c;--ink-3:#9a938a;--line:#e7e0d4;--line-2:#ded7ca;
-    --surface:#fff;--surface-2:#faf8f4;--page:#f4f1ea;--accent:#4a5746;--accent-2:#3c4839;
-    --accent-soft:#eef1ec;--warn:#b4441f;--warn-soft:#fbece7;--ok:#2f7a4f;--ok-soft:#eaf4ee;
-    --blue:#33577a;--blue-soft:#eaf0f6;--gold:#9a7426;--gold-soft:#f6f0e2;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--page);color:var(--ink);
-    font:500 14px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
-  button,input,select{font-family:inherit}
-  button{cursor:pointer}
-  a{color:var(--accent);text-decoration:none}
+:root{
+  --ink:#221f1b;--ink-2:#6b655c;--ink-3:#9a938a;--line:#e7e0d4;--line-2:#ded7ca;
+  --surface:#fff;--surface-2:#faf8f4;--page:#f4f1ea;--accent:#4a5746;--accent-2:#3c4839;
+  --accent-soft:#eef1ec;--warn:#b4441f;--warn-soft:#fbece7;--ok:#2f7a4f;--ok-soft:#eaf4ee;
+  --blue:#33577a;--blue-soft:#eaf0f6;--gold:#9a7426;--gold-soft:#f6f0e2;
+  --purple:#5a4a86;--purple-soft:#f0edf7;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:500 14px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,select{font-family:inherit}
+button{cursor:pointer}
+a{color:var(--accent);text-decoration:none}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+.muted{color:var(--ink-3);font-size:12.5px}
 
-  /* 登录 */
-  #loginWrap{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
-    background:var(--page);padding:24px}
-  .login-card{width:100%;max-width:390px;background:var(--surface);border:1px solid var(--line);
-    border-radius:16px;padding:38px 34px;box-shadow:0 10px 34px rgba(34,31,27,.07)}
-  .login-card .mark{font:600 11px/1 Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
-  .login-card h1{font-size:22px;font-weight:600;margin:14px 0 4px}
-  .login-card .sub{color:var(--ink-2);font-size:13px;margin:0 0 26px}
-  .field{margin-bottom:15px}
-  .field label{display:block;color:var(--ink-2);font-size:12.5px;margin-bottom:6px}
-  .field input{width:100%;padding:11px 13px;border:1px solid var(--line-2);border-radius:9px;
-    background:var(--surface);color:var(--ink);font-size:14px;outline:none}
-  .field input:focus{border-color:var(--accent)}
-  .btn-primary{width:100%;padding:12px;border:1px solid var(--accent);border-radius:9px;
-    background:var(--accent);color:#fff;font-weight:600;font-size:14px;margin-top:6px}
-  .btn-primary:hover{background:var(--accent-2)}
-  .btn-primary:disabled{opacity:.55;cursor:default}
-  .login-msg{margin-top:14px;padding:11px 13px;border-radius:9px;background:var(--warn-soft);
-    color:var(--warn);font-size:13px;display:none}
+/* 登录 */
+#loginWrap{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:var(--page);padding:24px}
+.login-card{width:100%;max-width:390px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:38px 34px;box-shadow:0 10px 34px rgba(34,31,27,.07)}
+.login-card .mark{font:600 11px/1 Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
+.login-card h1{font-size:22px;font-weight:600;margin:14px 0 4px}
+.login-card .sub{color:var(--ink-2);font-size:13px;margin:0 0 26px}
+.field{margin-bottom:15px}
+.field label{display:block;color:var(--ink-2);font-size:12.5px;margin-bottom:6px}
+.field input{width:100%;padding:11px 13px;border:1px solid var(--line-2);border-radius:9px;background:var(--surface);color:var(--ink);font-size:14px;outline:none}
+.field input:focus{border-color:var(--accent)}
+.btn-primary{width:100%;padding:12px;border:1px solid var(--accent);border-radius:9px;background:var(--accent);color:#fff;font-weight:600;font-size:14px;margin-top:6px}
+.btn-primary:hover{background:var(--accent-2)}
+.btn-primary:disabled{opacity:.55;cursor:default}
+.login-msg{margin-top:14px;padding:11px 13px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-size:13px;display:none}
 
-  /* 布局 */
-  #app{display:none;min-height:100vh}
-  .side{position:fixed;left:0;top:0;bottom:0;width:220px;background:var(--surface);
-    border-right:1px solid var(--line);display:flex;flex-direction:column;padding:22px 0}
-  .side .brand{padding:0 22px 20px;border-bottom:1px solid var(--line);margin-bottom:14px}
-  .side .brand .mark{font:600 10px/1 Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
-  .side .brand h2{font-size:17px;font-weight:600;margin:8px 0 0}
-  .nav{padding:0 12px;flex:1}
-  .nav a{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:9px;
-    color:var(--ink-2);font-size:13.5px;margin-bottom:3px;cursor:pointer}
-  .nav a:hover{background:var(--surface-2)}
-  .nav a.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
-  .nav a .ico{width:18px;height:18px;flex:none;opacity:.85}
-  .side .foot{padding:14px 22px 0;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
-  .side .foot button{border:none;background:none;color:var(--ink-2);font-size:12.5px;padding:0}
-  .side .foot button:hover{color:var(--warn)}
+/* 布局 */
+#app{display:none;min-height:100vh}
+.side{position:fixed;left:0;top:0;bottom:0;width:236px;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:20}
+.side .brand{padding:18px 20px 16px;border-bottom:1px solid var(--line)}
+.side .brand .mark{font:600 10px/1 Inter,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--accent)}
+.side .brand h2{font-size:17px;font-weight:600;margin:8px 0 0}
+.nav{padding:10px 12px 20px;flex:1;overflow:auto}
+.nav .grp{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);padding:14px 10px 6px;font-weight:600}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;color:var(--ink-2);font-size:13px;margin-bottom:2px;cursor:pointer}
+.nav a:hover{background:var(--surface-2)}
+.nav a.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav a .ico{width:16px;height:16px;flex:none;opacity:.8}
+.nav a .tag{margin-left:auto;font-size:10px;padding:1px 6px;border-radius:10px;background:var(--surface-2);color:var(--ink-3);font-weight:500}
+.nav a.on .tag{background:#fff;color:var(--accent)}
+.side .foot{padding:13px 20px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
+.side .foot button{border:none;background:none;color:var(--ink-2);font-size:12.5px;padding:0}
+.side .foot button:hover{color:var(--warn)}
 
-  .main{margin-left:220px;padding:30px 34px 60px;max-width:1500px}
-  .page-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px}
-  .page-head h1{font-size:21px;font-weight:600;margin:0}
-  .page-head .sp{flex:1}
-  .page-head .muted{color:var(--ink-3);font-size:12.5px}
-  .btn{padding:8px 14px;border:1px solid var(--line-2);border-radius:8px;background:var(--surface);
-    color:var(--ink);font-size:13px}
-  .btn:hover{border-color:var(--accent);color:var(--accent)}
+.topbar{position:sticky;top:0;z-index:15;height:60px;margin-left:236px;background:rgba(255,255,255,.95);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:0 32px}
+.topbar .crumb{font-size:12.5px;color:var(--ink-3)}
+.topbar .crumb b{color:var(--ink);font-weight:600}
+.topbar .sp{flex:1}
+.topbar .search{position:relative}
+.topbar .search input{width:260px;padding:8px 12px 8px 32px;border:1px solid var(--line-2);border-radius:8px;font-size:12.5px;outline:none;background:var(--surface-2)}
+.topbar .search input:focus{border-color:var(--accent);background:#fff}
+.topbar .search .si{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:13px}
+.topbar .who{font-size:12.5px;color:var(--ink-2);display:flex;align-items:center;gap:8px}
+.topbar .avatar{width:28px;height:28px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600}
+.main{margin-left:236px;padding:26px 32px 70px;max-width:1600px}
+.page-head{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+.page-head h1{font-size:21px;font-weight:600;margin:0}
+.page-head .desc{color:var(--ink-2);font-size:12.5px;margin-top:3px}
+.page-head .sp{flex:1}
+.btn{padding:8px 13px;border:1px solid var(--line-2);border-radius:8px;background:var(--surface);color:var(--ink);font-size:12.5px}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.solid{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.solid:hover{background:var(--accent-2)}
 
-  /* 统计卡 */
-  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:26px}
-  .stat{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:18px 20px}
-  .stat .label{color:var(--ink-2);font-size:12.5px;margin-bottom:8px}
-  .stat .val{font-size:29px;font-weight:600;line-height:1.1;letter-spacing:-.02em}
-  .stat .sub{color:var(--ink-3);font-size:11.5px;margin-top:7px}
-  .stat.green .val{color:var(--ok)} .stat.blue .val{color:var(--blue)}
-  .stat.gold .val{color:var(--gold)} .stat.warn .val{color:var(--warn)}
+section[data-view]{display:none}
+section[data-view].active{display:block}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;margin-bottom:18px;overflow:hidden}
+.panel>.ph{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface-2)}
+.panel>.ph h3{font-size:14px;font-weight:600;margin:0}
+.panel>.ph .sp{flex:1}
+.panel>.pb{padding:18px}
+.panel>.pb.tight{padding:0}
 
-  /* 表格 */
-  .panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;overflow:hidden;margin-bottom:22px}
-  .panel .ph{padding:15px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-  .panel .ph h3{font-size:14px;font-weight:600;margin:0}
-  .panel .ph .sp{flex:1}
-  .panel .ph .hint{color:var(--ink-3);font-size:12px}
-  table{width:100%;border-collapse:collapse}
-  th,td{text-align:left;padding:11px 16px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
-  th{background:var(--surface-2);color:var(--ink-2);font-weight:600;font-size:12px;white-space:nowrap}
-  tr:last-child td{border-bottom:none}
-  tbody tr:hover{background:#fdfcf9}
-  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--ink-2)}
-  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600}
-  .pill.plan{background:var(--accent-soft);color:var(--accent)}
-  .pill.in{background:var(--ok-soft);color:var(--ok)}
-  .pill.out{background:var(--warn-soft);color:var(--warn)}
-  .pill.hold{background:var(--gold-soft);color:var(--gold)}
-  .bar{height:7px;border-radius:99px;background:var(--line);overflow:hidden;min-width:88px}
-  .bar i{display:block;height:100%;background:var(--accent);border-radius:99px}
-  .bar i.low{background:var(--warn)}
-  .empty{text-align:center;color:var(--ink-3);padding:38px 16px;font-size:13px}
-  .err{padding:13px 16px;border-radius:9px;background:var(--warn-soft);color:var(--warn);
-    margin-bottom:16px;font-size:13px;display:none}
-  input.filter{padding:7px 11px;border:1px solid var(--line-2);border-radius:8px;
-    background:var(--surface);color:var(--ink);font-size:13px;outline:none;min-width:210px}
-  input.filter:focus{border-color:var(--accent)}
-  .sec-title{font-size:15px;font-weight:600;margin:0 0 14px}
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
-  @media(max-width:1100px){.grid2{grid-template-columns:1fr}}
-  @media(max-width:760px){.side{width:100%;height:auto;position:static;flex-direction:row;
-    align-items:center;padding:12px}.side .brand{border:none;margin:0;padding:0 14px}
-    .nav{display:flex;padding:0;overflow:auto}.nav a{white-space:nowrap;margin:0}
-    .side .foot{display:none}.main{margin-left:0;padding:20px}}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:13px;margin-bottom:18px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.stat .label{color:var(--ink-2);font-size:12px;display:flex;align-items:center;gap:6px}
+.stat .val{font-size:25px;font-weight:600;margin:7px 0 2px;letter-spacing:-.02em}
+.stat .sub{color:var(--ink-3);font-size:11.5px}
+.stat .delta{font-size:11.5px;font-weight:600;margin-left:6px}
+.stat .delta.up{color:var(--ok)}
+.stat .delta.dn{color:var(--warn)}
+.stat.blue .val{color:var(--blue)}
+.stat.gold .val{color:var(--gold)}
+.stat.green .val{color:var(--ok)}
+.stat.warn .val{color:var(--warn)}
+.stat.purple .val{color:var(--purple)}
 
-  /* 赠送积分 */
-  .chk{width:15px;height:15px;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
-  .btn-mini{padding:4px 10px;border:1px solid var(--line-2);border-radius:7px;background:var(--surface);
-    color:var(--accent);font-size:12px;font-weight:600}
-  .btn-mini:hover{background:var(--accent-soft);border-color:var(--accent)}
-  .btn-grant{padding:8px 16px;border:1px solid var(--ok);border-radius:8px;background:var(--ok);
-    color:#fff;font-size:13px;font-weight:600}
-  .btn-grant:hover{filter:brightness(.95)}
-  .btn-grant:disabled{opacity:.5;cursor:default}
-  .grant-bar{display:none;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 20px;
-    background:var(--accent-soft);border-bottom:1px solid var(--line)}
-  .grant-bar.on{display:flex}
-  .grant-bar input{padding:7px 11px;border:1px solid var(--line-2);border-radius:8px;
-    background:var(--surface);color:var(--ink);font-size:13px;outline:none}
-  .grant-bar input:focus{border-color:var(--accent)}
-  .grant-bar .sel{color:var(--accent);font-weight:600;font-size:13px}
-  .grant-bar .sp{flex:1}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+@media(max-width:1100px){.grid2,.grid3{grid-template-columns:1fr}}
 
-  /* 确认弹窗 */
-  #modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
-    background:rgba(34,31,27,.4);padding:20px}
-  #modal.on{display:flex}
-  #vmodal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;
-    background:rgba(34,31,27,.4);padding:20px}
-  #vmodal.on{display:flex}
-  #vmodal .modal-card{max-width:760px}
-  .modal-card{width:100%;max-width:400px;background:var(--surface);border:1px solid var(--line);
-    border-radius:14px;padding:26px 28px;box-shadow:0 14px 40px rgba(34,31,27,.16)}
-  .modal-card h3{font-size:17px;font-weight:600;margin:0 0 12px}
-  .modal-card .desc{color:var(--ink-2);font-size:13px;line-height:1.8;margin-bottom:18px}
-  .modal-card .field input{width:100%;padding:10px 12px;border:1px solid var(--line-2);border-radius:8px;
-    background:var(--surface);color:var(--ink);font-size:14px;outline:none}
-  .modal-card .field input:focus{border-color:var(--accent)}
-  .modal-card .warnbox{margin-top:14px;padding:10px 12px;border-radius:8px;background:var(--gold-soft);
-    color:var(--gold);font-size:12.5px;line-height:1.7}
-  .modal-card .acts{display:flex;gap:10px;margin-top:20px}
-  .modal-card .acts button{flex:1;padding:10px;border-radius:8px;font-size:13px;font-weight:600}
-  .modal-card .cancel{border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2)}
-  .modal-card .confirm{border:1px solid var(--ok);background:var(--ok);color:#fff}
-  .modal-card .confirm:disabled{opacity:.5;cursor:default}
-  .modal-msg{display:none;margin-top:12px;font-size:12.5px;color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;padding:10px 14px;background:var(--surface-2);color:var(--ink-2);font-weight:600;font-size:11.5px;letter-spacing:.02em;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px 14px;border-bottom:1px solid var(--line-soft,var(--line));vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--surface-2)}
+.empty{text-align:center;color:var(--ink-3);padding:30px}
+.chk{width:15px;height:15px;accent-color:var(--accent)}
+.bar{width:78px;height:5px;border-radius:4px;background:var(--line);overflow:hidden;margin-bottom:4px}
+.bar i{display:block;height:100%;background:var(--ok);border-radius:4px}
+.bar i.low{background:var(--warn)}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
+.pill.in,.pill.grant{background:var(--ok-soft);color:var(--ok)}
+.pill.out,.pill.usage{background:var(--warn-soft);color:var(--warn)}
+.pill.hold{background:var(--gold-soft);color:var(--gold)}
+.pill.plan{background:var(--blue-soft);color:var(--blue)}
+.pill.demo{background:var(--purple-soft);color:var(--purple);font-size:10px;letter-spacing:.04em}
+.btn-mini{padding:5px 9px;border:1px solid var(--line-2);border-radius:6px;background:#fff;color:var(--ink-2);font-size:11.5px}
+.btn-mini:hover{border-color:var(--accent);color:var(--accent)}
+.filters{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.filters input,.filters select{padding:7px 10px;border:1px solid var(--line-2);border-radius:7px;font-size:12.5px;background:#fff;outline:none}
+.filters input:focus,.filters select:focus{border-color:var(--accent)}
+.filters input[type=text]{min-width:210px}
+.note{font-size:12px;color:var(--ink-2);line-height:1.75}
+.note b{color:var(--ink)}
+.note code{background:var(--surface-2);padding:1px 5px;border-radius:4px;font-size:11.5px}
+.demo-note{display:inline-flex;align-items:center;gap:6px;background:var(--purple-soft);color:var(--purple);padding:5px 10px;border-radius:7px;font-size:11.5px}
+.demo-note:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--purple)}
+
+/* 图表 */
+.chart-wrap{width:100%;overflow:hidden}
+.chart-wrap svg{display:block;width:100%;height:auto}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-2);margin-top:10px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+.mini-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.mini-row:last-child{border-bottom:none}
+.mini-row .nm{flex:1;font-size:12.5px}
+.mini-row .num{font-size:12.5px;font-weight:600}
+.mini-row .bar{flex:0 0 120px;margin:0}
+
+/* 客户360 */
+.c360-head{display:flex;gap:18px;align-items:center;padding:18px;border-bottom:1px solid var(--line)}
+.c360-av{width:52px;height:52px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600}
+.c360-head .info h3{margin:0;font-size:16px}
+.c360-head .info p{margin:3px 0 0;color:var(--ink-3);font-size:12px}
+.timeline{position:relative;padding-left:22px}
+.timeline:before{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:1px;background:var(--line)}
+.tl-item{position:relative;padding:8px 0 14px;font-size:12.5px}
+.tl-item:before{content:"";position:absolute;left:-20px;top:14px;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid var(--accent)}
+.tl-item .t{color:var(--ink-3);font-size:11.5px;font-family:ui-monospace,monospace}
+.tl-item .x{margin-top:2px}
+
+/* 弹窗 */
+#modal,#vmodal{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:rgba(34,31,27,.4);padding:20px}
+#modal.on,#vmodal.on{display:flex}
+.modal-card{background:#fff;border-radius:14px;padding:24px;width:100%;max-width:430px}
+.modal-card h3{margin:0 0 12px;font-size:16px}
+.modal-card .field input[type=number]{width:100%}
+.modal-card textarea{width:100%;padding:10px;border:1px solid var(--line-2);border-radius:8px;resize:vertical;min-height:64px;font-size:13px;outline:none}
+.modal-msg{margin-top:10px;color:var(--warn);font-size:12.5px;display:none}
+.modal-btns{display:flex;gap:9px;justify-content:flex-end;margin-top:18px}
+.vm-card{background:#111;border-radius:12px;padding:12px;max-width:860px;width:100%}
+.vm-card video{width:100%;display:block;border-radius:8px;max-height:70vh}
+.vm-close{display:flex;justify-content:flex-end;margin-bottom:8px}
+#err{display:none;background:var(--warn-soft);color:var(--warn);padding:11px 14px;border-radius:8px;font-size:12.5px;margin-bottom:16px}
+.grid-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.asset{background:var(--surface);border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.asset .thumb{aspect-ratio:16/10;background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--ink-3);font-size:12px}
+.asset .meta{padding:11px 13px}
+.asset .meta b{font-size:12.5px;display:block}
+.asset .meta span{font-size:11.5px;color:var(--ink-3)}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:9px 16px;font-size:12.5px}
+.kv .k{color:var(--ink-2)}
+@media(max-width:860px){.side{width:200px}.topbar,.main{margin-left:200px}.topbar .search input{width:170px}}
 </style>
 </head>
 <body>
-
-<!-- 登录 -->
 <div id="loginWrap">
   <div class="login-card">
-    <div class="mark">Studio Admin</div>
-    <h1>管理后台</h1>
-    <p class="sub">查看账户、积分与生成记录</p>
-    <div class="field"><label for="em">运营账号（邮箱）</label>
-      <input id="em" type="email" autocomplete="username" placeholder="name@example.com"></div>
-    <div class="field"><label for="pw">密码</label>
-      <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••"></div>
-    <button id="loginBtn" class="btn-primary">登 录</button>
-    <div id="loginMsg" class="login-msg"></div>
+    <div class="mark">基础运镜 · 运镜工作台</div>
+    <h1>基础运镜管理后台</h1>
+    <p class="sub">运镜工作台 · 账户 / 积分 / 成片 / 分析</p>
+    <div class="field"><label>运营账号（邮箱）</label><input id="em" type="email" autocomplete="username" placeholder="ops@janicepaper.com"></div>
+    <div class="field"><label>密码</label><input id="pw" type="password" autocomplete="current-password" placeholder="••••••••"></div>
+    <button class="btn-primary" id="loginBtn">登 录</button>
+    <div class="login-msg" id="loginMsg"></div>
   </div>
 </div>
 
-<!-- 主体 -->
 <div id="app">
   <aside class="side">
-    <div class="brand"><div class="mark">Studio Admin</div><h2>管理后台</h2></div>
+    <div class="brand"><div class="mark">Motion Console</div><h2>基础运镜运营中心</h2></div>
     <nav class="nav">
-      <a data-view="overview" class="on"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>概览</a>
-      <a data-view="accounts"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 4.2a3 3 0 010 5.6M18 14.8c2 .8 3 2.4 3 5.2"/></svg>账户</a>
-      <a data-view="points"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5s2.2 3 5 3.5 5 1.6 5 3.5-2.2 3.5-5 3.5-5-1-5-3"/></svg>积分记录</a>
-      <a data-view="records"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4h16v16H4z"/><path d="M4 9h16M9 9v11"/></svg>生成记录</a>
+      <div class="grp">概览</div>
+      <a data-view="dashboard"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="6" height="6" rx="1.5"/><rect x="11.5" y="2.5" width="6" height="6" rx="1.5"/><rect x="2.5" y="11.5" width="6" height="6" rx="1.5"/><rect x="11.5" y="11.5" width="6" height="6" rx="1.5"/></svg>运营仪表盘</a>
+      <a data-view="overview"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 16V8m5 8V4m5 12v-6m4 6V6"/></svg>账本概览</a>
+      <div class="grp">分析</div>
+      <a data-view="growth"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 15.5l4-5 3.5 3 7-8"/><path d="M13 5.5h4v4"/></svg>客户增长<span class="tag">演示</span></a>
+      <a data-view="templates"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M2.5 8h15M8 8v9"/></svg>模板使用分析<span class="tag">演示</span></a>
+      <div class="grp">客户</div>
+      <a data-view="accounts"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="6.5" r="3"/><path d="M3.5 17c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/></svg>客户列表</a>
+      <a data-view="c360"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/></svg>客户 360 详情<span class="tag">演示</span></a>
+      <div class="grp">积分与生成</div>
+      <a data-view="points"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2.5v15M6 6h6a2 2 0 010 4H8a2 2 0 000 4h6"/></svg>积分流水</a>
+      <a data-view="records"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M8 8l4 2-4 2z"/></svg>生成记录</a>
+      <div class="grp">内容</div>
+      <a data-view="assets"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M2.5 13l4-4 3.5 3.5L13 9l4.5 5"/></svg>素材库<span class="tag">演示</span></a>
+      <div class="grp">系统</div>
+      <a data-view="campaigns-config"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2" fill="#fff"/><circle cx="13" cy="10" r="2" fill="#fff"/></svg>活动与邀请码<span class="tag">演示</span></a>
+      <a data-view="admins"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="7" r="3"/><path d="M4 17c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/></svg>管理员与权限<span class="tag">演示</span></a>
+      <a data-view="logs"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2.5h10v15H5z"/><path d="M8 6h4M8 9.5h4M8 13h4"/></svg>操作日志<span class="tag">演示</span></a>
+      <a data-view="health"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 10h3l2-4 3 8 2-4h5"/></svg>系统健康<span class="tag">演示</span></a>
     </nav>
-    <div class="foot"><button id="logoutBtn">退出登录</button></div>
+    <div class="foot"><button id="logoutBtn">退出登录</button> · v2.0 运营版</div>
   </aside>
 
-  <main class="main">
-    <div id="err" class="err"></div>
+  <div class="topbar">
+    <div class="crumb">基础运镜 / <b id="crumb">运营仪表盘</b></div>
+    <div class="sp"></div>
+    <div class="search"><span class="si">⌕</span><input id="globalSearch" placeholder="全局搜索客户邮箱 / ID，回车"></div>
+    <div class="who"><div class="avatar">OP</div><span id="whoami">运营账号</span></div>
+  </div>
 
-    <!-- 概览 -->
+  <main class="main">
+    <div id="err"></div>
+
+    <!-- ============ 运营仪表盘 ============ -->
+    <section data-view="dashboard" class="active">
+      <div class="page-head"><div><h1>运营仪表盘</h1><div class="desc">基础运镜客户增长、成片活跃度与积分消耗总览</div></div><div class="sp"></div><span class="demo-note">趋势数据为演示占位 · 待后端聚合接口</span><button class="btn" data-refresh>刷新</button></div>
+      <div class="cards" id="dashCards"></div>
+      <div class="panel"><div class="ph"><h3>近 14 天趋势</h3><div class="sp"></div><div class="filters"><select id="dashRange"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select></div></div><div class="pb"><div class="chart-wrap" id="dashChart"></div><div class="legend"><span><i style="background:#33577a"></i>新增客户</span><span><i style="background:#4a5746"></i>生成数</span><span><i style="background:#9a7426"></i>消耗积分</span><span class="muted">各线按自身量级独立缩放，纵轴刻度对应新增客户</span></div></div></div>
+      <div class="grid2">
+        <div class="panel"><div class="ph"><h3>模板使用 Top 6</h3></div><div class="pb" id="dashTopTpl"></div></div>
+        <div class="panel"><div class="ph"><h3>实时动态</h3></div><div class="pb" id="dashFeed"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ 账本概览（真实接口） ============ -->
     <section data-view="overview">
-      <div class="page-head"><h1>概览</h1><div class="sp"></div>
-        <span class="muted" id="ovPeriod"></span>
-        <button class="btn" data-refresh>刷新</button></div>
+      <div class="page-head"><div><h1>账本概览</h1><div class="desc">来自本地账本的真实数据 · 只读，不影响出片与配额</div></div><div class="sp"></div><span id="ovPeriod" class="muted"></span><button class="btn" data-refresh>刷新</button></div>
       <div class="cards" id="ovCards"></div>
       <div class="grid2">
-        <div class="panel"><div class="ph"><h3>说明</h3></div>
-          <div style="padding:18px 20px;color:var(--ink-2);font-size:13px;line-height:1.9">
-            数据来自本地账本，只读展示，不影响出片与配额。<br>
-            · <b>账户</b>：登录过的客户 + 账本中出现过的客户<br>
-            · <b>积分</b>：初始额度 200 点；每生成一段扣 20 点；下单充值累加进总额度<br>
-            · <b>预占（hold）</b>：生成中临时锁定，成功后转为消耗，失败自动释放
-          </div></div>
-        <div class="panel"><div class="ph"><h3>账本口径</h3></div>
-          <table><tbody>
-            <tr><td>累计生成</td><td class="mono" id="ovGen">—</td></tr>
-            <tr><td>累计消耗积分</td><td class="mono" id="ovUsed">—</td></tr>
-            <tr><td>累计充值积分</td><td class="mono" id="ovTop">—</td></tr>
-            <tr><td>当前预占</td><td class="mono" id="ovHeld">—</td></tr>
-          </tbody></table></div>
+        <div class="panel"><div class="ph"><h3>账本口径</h3></div><div class="pb note">
+          <b>账户</b>：登录过的客户 + 账本中出现过的客户。<br>
+          <b>积分</b>：初始额度 200 点；每生成一段扣 20 点；下单充值累加进总额度。<br>
+          <b>预占（hold）</b>：生成中临时锁定，成功后转为消耗，失败自动释放。<br>
+          <b>账期</b>：<span id="ovPeriod2">—</span>，跨账期自动归档。
+        </div></div>
+        <div class="panel"><div class="ph"><h3>账本汇总</h3></div><div class="pb kv" id="ovKV"></div></div>
       </div>
     </section>
 
-    <!-- 账户 -->
-    <section data-view="accounts" style="display:none">
-      <div class="page-head"><h1>账户</h1><div class="sp"></div>
-        <input id="accFilter" class="filter" type="text" placeholder="搜索邮箱 / 客户ID">
-        <button class="btn" id="grantAllBtn" type="button">全部账号加积分</button>
-        <button class="btn" data-refresh>刷新</button></div>
-      <div class="panel"><div class="ph"><h3>客户列表</h3><div class="sp"></div>
-        <span class="hint" id="accCount">—</span></div>
-        <div class="grant-bar" id="grantBar">
-          <span class="sel" id="grantSel">已选 0 个客户</span>
-          <input id="grantPoints" type="number" min="1" step="1" placeholder="赠送积分" style="width:110px">
-          <input id="grantNote" type="text" placeholder="备注（可选）" style="width:200px">
-          <button class="btn-grant" id="grantBatchBtn" type="button">批量赠送</button>
-          <span class="sp"></span>
-          <button class="btn" id="grantClearBtn" type="button">取消选择</button>
-        </div>
-        <table><thead><tr>
-          <th style="width:34px"><input type="checkbox" class="chk" id="accAll" title="全选"></th>
-          <th>客户</th><th>套餐</th><th>总额度</th><th>已用</th><th>可用</th>
-          <th>充值</th><th>生成数</th><th>最近活动</th><th style="width:70px">操作</th>
-        </tr></thead><tbody id="accRows"><tr><td colspan="10" class="empty">加载中…</td></tr></tbody></table>
+    <!-- ============ 客户增长（演示） ============ -->
+    <section data-view="growth">
+      <div class="page-head"><div><h1>客户增长分析</h1><div class="desc">每日新增、活跃与留存趋势</div></div><div class="sp"></div><span class="demo-note">演示数据 · 需新增 /api/admin/analytics/customers</span></div>
+      <div class="cards" id="growthCards"></div>
+      <div class="panel"><div class="ph"><h3>新增 vs 活跃客户（每日）</h3></div><div class="pb"><div class="chart-wrap" id="growthChart"></div><div class="legend"><span><i style="background:#4a5746"></i>新增客户</span><span><i style="background:#33577a"></i>活跃客户</span></div></div></div>
+      <div class="grid2">
+        <div class="panel"><div class="ph"><h3>客户分群</h3></div><div class="pb" id="segChart"></div></div>
+        <div class="panel"><div class="ph"><h3>留存概览</h3></div><div class="pb" id="retention"></div></div>
       </div>
     </section>
 
-    <!-- 积分记录 -->
-    <section data-view="points" style="display:none">
-      <div class="page-head"><h1>积分记录</h1><div class="sp"></div>
-        <input id="ptFilter" class="filter" type="text" placeholder="按客户ID过滤，留空=全部">
-        <button class="btn" data-refresh>刷新</button></div>
-      <div class="panel"><div class="ph"><h3>流水</h3><div class="sp"></div>
-        <span class="hint" id="ptCount">—</span></div>
-        <table><thead><tr>
-          <th>时间</th><th>客户</th><th>类型</th><th>变动</th><th>说明</th><th>流水号</th>
-        </tr></thead><tbody id="ptRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody></table>
+    <!-- ============ 模板使用分析（演示） ============ -->
+    <section data-view="templates">
+      <div class="page-head"><div><h1>模板使用分析</h1><div class="desc">调用次数、成功率、平均耗时与使用趋势</div></div><div class="sp"></div><span class="demo-note">演示数据 · 需新增 /api/admin/analytics/templates</span></div>
+      <div class="cards" id="tplCards"></div>
+      <div class="panel"><div class="ph"><h3>模板排行</h3><div class="sp"></div><div class="filters"><select id="tplSort"><option value="count">按使用次数</option><option value="success">按成功率</option><option value="time">按平均耗时</option></select></div></div><div class="pb tight"><table><thead><tr><th>模板</th><th>Pipeline</th><th>使用次数</th><th>占比</th><th>成功率</th><th>平均耗时</th><th>状态</th></tr></thead><tbody id="tplRows"></tbody></table></div></div>
+      <div class="panel"><div class="ph"><h3>模板使用趋势（近 14 天）</h3></div><div class="pb"><div class="chart-wrap" id="tplChart"></div></div></div>
+    </section>
+
+    <!-- ============ 客户列表（真实接口） ============ -->
+    <section data-view="accounts">
+      <div class="page-head"><div><h1>客户列表</h1><div class="desc">账户、额度与生成概览 · 支持邮箱 / ID 搜索</div></div><div class="sp"></div><button class="btn" id="grantAllBtn">全部账号加积分</button><button class="btn" data-refresh>刷新</button></div>
+      <div class="panel"><div class="ph"><div class="filters"><input type="text" id="accFilter" placeholder="搜索邮箱或客户 ID，回车"><select id="accBizFilter" style="max-width:180px"><option value="">全部客户类型</option></select><button class="btn solid" id="accSearch">搜索</button></div><div class="sp"></div><span class="muted" id="accCount"></span></div>
+        <div class="pb" id="grantBar" style="display:none;background:var(--accent-soft);border-radius:8px;margin:14px 18px 0;padding:10px 14px;color:var(--accent)"><span id="grantSel">已选 0 个客户</span><button class="btn-mini" id="grantBatchBtn" style="margin-left:12px">批量赠送</button><button class="btn-mini" id="grantClearBtn" style="margin-left:6px">取消选择</button></div>
+        <div class="pb tight"><table><thead><tr><th><input type="checkbox" class="chk" id="accAll"></th><th>客户</th><th>客户类型</th><th>国家</th><th>套餐</th><th>总额度</th><th>已用</th><th>可用</th><th>充值</th><th>生成数</th><th>最近活动</th><th>操作</th></tr></thead><tbody id="accRows"><tr><td colspan="12" class="empty">加载中…</td></tr></tbody></table></div>
       </div>
     </section>
 
-    <!-- 生成记录 -->
-    <section data-view="records" style="display:none">
-      <div class="page-head"><h1>生成记录</h1><div class="sp"></div>
-        <input id="recFilter" class="filter" type="text" placeholder="按客户ID过滤，留空=全部">
-        <button class="btn" data-refresh>刷新</button></div>
-      <div class="panel"><div class="ph"><h3>成片</h3><div class="sp"></div>
-        <span class="hint" id="recCount">—</span></div>
-        <table><thead><tr>
-          <th>生成时间</th><th>客户</th><th>模板</th><th>点数</th><th>成片</th>
-        </tr></thead><tbody id="recRows"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody></table>
+    <!-- ============ 客户 360（演示 + 真实接口） ============ -->
+    <section data-view="c360">
+      <div class="page-head"><div><h1>客户 360 详情</h1><div class="desc">按账号查看积分流水、生成记录与使用时间线</div></div><div class="sp"></div><span class="demo-note">时间线与偏好分析为演示占位</span></div>
+      <div class="panel"><div class="ph"><div class="filters"><input type="text" id="c360Input" placeholder="输入客户邮箱或 ID"><button class="btn solid" id="c360Search">查看档案</button></div><div class="sp"></div><span class="muted" id="c360Hint">支持从顶部全局搜索直接进入</span></div>
+        <div id="c360Body"><div class="pb note">输入客户账号后展示完整档案。</div></div>
+      </div>
+    </section>
+
+    <!-- ============ 积分流水（真实接口） ============ -->
+    <section data-view="points">
+      <div class="page-head"><div><h1>积分流水</h1><div class="desc">充值、消耗与预占的完整账本记录</div></div><div class="sp"></div><button class="btn" data-refresh>刷新</button></div>
+      <div class="panel"><div class="ph"><div class="filters"><input type="text" id="ptFilter" placeholder="按邮箱或客户 ID 筛选，回车"></div><div class="sp"></div><span class="muted" id="ptCount"></span></div><div class="pb tight"><table><thead><tr><th>时间</th><th>客户</th><th>类型</th><th>变动</th><th>说明</th><th>流水号</th></tr></thead><tbody id="ptRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody></table></div></div>
+    </section>
+
+    <!-- ============ 生成记录（真实接口） ============ -->
+    <section data-view="records">
+      <div class="page-head"><div><h1>生成记录</h1><div class="desc">成片、模板与消耗点数 · 支持预览与下载</div></div><div class="sp"></div><button class="btn" data-refresh>刷新</button></div>
+      <div class="panel"><div class="ph"><div class="filters"><input type="text" id="recFilter" placeholder="按邮箱或客户 ID 筛选，回车"></div><div class="sp"></div><span class="muted" id="recCount"></span></div><div class="pb tight"><table><thead><tr><th>生成时间</th><th>客户</th><th>模板</th><th>点数</th><th>成片</th></tr></thead><tbody id="recRows"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody></table></div></div>
+    </section>
+
+    <!-- ============ 素材库（演示） ============ -->
+    <section data-view="assets">
+      <div class="page-head"><div><h1>素材库</h1><div class="desc">BGM、品牌 Logo 与模板预览视频</div></div><div class="sp"></div><span class="demo-note">演示数据 · 需新增素材管理接口</span></div>
+      <div class="cards" id="assetCards"></div>
+      <div class="panel"><div class="ph"><h3>素材清单</h3></div><div class="pb"><div class="grid-cards" id="assetGrid"></div></div></div>
+    </section>
+
+    <!-- ============ 活动与邀请码（演示） ============ -->
+    <section data-view="campaigns-config">
+      <div class="page-head"><div><h1>活动与邀请码</h1><div class="desc">免费试用、额度赠送与邀请码管理</div></div><div class="sp"></div><span class="demo-note">界面演示 · 写操作未接入</span></div>
+      <div class="grid2">
+        <div class="panel"><div class="ph"><h3>进行中的活动</h3></div><div class="pb tight"><table><thead><tr><th>活动</th><th>状态</th><th>参与</th><th>转化</th></tr></thead><tbody id="actRows"></tbody></table></div></div>
+        <div class="panel"><div class="ph"><h3>邀请码</h3></div><div class="pb tight"><table><thead><tr><th>码</th><th>额度</th><th>已用</th><th>状态</th></tr></thead><tbody id="codeRows"></tbody></table></div></div>
+      </div>
+    </section>
+
+    <!-- ============ 管理员与权限（演示） ============ -->
+    <section data-view="admins">
+      <div class="page-head"><div><h1>管理员与权限</h1><div class="desc">角色分级与操作范围</div></div><div class="sp"></div><span class="demo-note">演示数据 · 需新增权限接口</span></div>
+      <div class="grid2">
+        <div class="panel"><div class="ph"><h3>管理员</h3></div><div class="pb tight"><table><thead><tr><th>账号</th><th>角色</th><th>最近登录</th><th>状态</th></tr></thead><tbody id="adminRows"></tbody></table></div></div>
+        <div class="panel"><div class="ph"><h3>角色权限矩阵</h3></div><div class="pb tight"><table><thead><tr><th>权限</th><th>超管</th><th>运营</th><th>只读</th></tr></thead><tbody id="permRows"></tbody></table></div></div>
+      </div>
+    </section>
+
+    <!-- ============ 操作日志（演示） ============ -->
+    <section data-view="logs">
+      <div class="page-head"><div><h1>操作日志</h1><div class="desc">管理动作留痕 · 赠送、配置、登录</div></div><div class="sp"></div><span class="demo-note">演示数据 · 需新增日志接口</span></div>
+      <div class="panel"><div class="ph"><div class="filters"><select id="logType"><option value="all">全部类型</option><option value="grant">积分赠送</option><option value="config">配置变更</option><option value="login">登录</option></select></div><div class="sp"></div><span class="muted" id="logCount"></span></div><div class="pb tight"><table><thead><tr><th>时间</th><th>操作者</th><th>类型</th><th>对象</th><th>详情</th></tr></thead><tbody id="logRows"></tbody></table></div></div>
+    </section>
+
+    <!-- ============ 系统健康（演示） ============ -->
+    <section data-view="health">
+      <div class="page-head"><div><h1>系统健康</h1><div class="desc">AI 额度、任务队列与失败率监控</div></div><div class="sp"></div><span class="demo-note">演示数据 · 需新增监控接口</span></div>
+      <div class="cards" id="healthCards"></div>
+      <div class="grid2">
+        <div class="panel"><div class="ph"><h3>服务状态</h3></div><div class="pb tight"><table><thead><tr><th>组件</th><th>状态</th><th>指标</th><th>说明</th></tr></thead><tbody id="healthRows"></tbody></table></div></div>
+        <div class="panel"><div class="ph"><h3>告警规则</h3></div><div class="pb" id="alertRules"></div></div>
       </div>
     </section>
   </main>
 </div>
 
-<!-- 赠送确认弹窗 -->
-<div id="modal">
-  <div class="modal-card">
-    <h3 id="mdTitle">赠送积分</h3>
-    <div class="desc" id="mdDesc"></div>
-    <div class="field"><label for="mdPoints" style="display:block;color:var(--ink-2);font-size:12.5px;margin-bottom:6px">赠送积分（正整数）</label>
-      <input id="mdPoints" type="number" min="1" step="1" placeholder="例如 100"></div>
-    <div class="field" style="margin-top:12px"><label for="mdNote" style="display:block;color:var(--ink-2);font-size:12.5px;margin-bottom:6px">备注（可选，会记入账本）</label>
-      <input id="mdNote" type="text" placeholder="例如 活动赠送 / 客诉补偿"></div>
-    <div class="warnbox" id="mdWarn">赠送为累加流水，写入后不可撤销；请确认客户与积分无误。</div>
-    <div class="modal-msg" id="mdMsg"></div>
-    <div class="acts">
-      <button class="cancel" id="mdCancel" type="button">取消</button>
-      <button class="confirm" id="mdConfirm" type="button">确认赠送</button>
-    </div>
-  </div>
-</div>
+<div id="modal"><div class="modal-card">
+  <h3>赠送积分</h3><div class="note" id="mdDesc"></div>
+  <div class="field" style="margin-top:16px"><label>赠送积分（正整数）</label><input id="mdPoints" type="number" min="1" step="1"></div>
+  <div class="field"><label>备注（可选，会记入账本）</label><textarea id="mdNote"></textarea></div>
+  <div class="modal-msg" id="mdMsg"></div>
+  <div class="modal-btns"><button class="btn" id="mdCancel">取消</button><button class="btn solid" id="mdConfirm">确认赠送</button></div>
+</div></div>
 
-<!-- 成片预览弹窗 -->
-<div id="vmodal">
-  <div class="modal-card">
-    <h3>成片预览</h3>
-    <video id="vmPlayer" controls playsinline
-      style="width:100%;max-height:62vh;background:#000;border-radius:10px"></video>
-    <div class="acts"><button class="cancel" id="vmClose" type="button">关 闭</button></div>
-  </div>
-</div>
-
+<div id="vmodal"><div class="vm-card"><div class="vm-close"><button class="btn-mini" id="vmClose">关闭</button></div><video id="vmPlayer" controls playsinline></video></div></div>
+<script src="admin_profile_map.js"></script>
 <script>
 (function(){
-  var HOST = location.origin, view = "overview";
-  // 线上门禁：平台反代吞 Cookie/Authorization，所有请求必须带 URL 令牌 sharecode。
-  // 从当前页面地址继承 sharecode，自动拼到每个 API 请求（本地/内网无该参数时行为不变）。
+  var HOST = location.origin, view = "dashboard";
   var _sc = new URLSearchParams(location.search).get("sharecode") || "";
   function withSC(path){
     if(!_sc || path.indexOf("sharecode=")>=0) return path;
@@ -305,8 +368,6 @@
     return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+
       String(d.getDate()).padStart(2,"0")+" "+String(d.getHours()).padStart(2,"0")+
       ":"+String(d.getMinutes()).padStart(2,"0"); }
-  // 优先用绝对时间戳渲染（浏览器本地时区）；无 ts 时退回字符串解析。
-  // 背景：账本 created_at 是"服务器本地时间"，线上沙箱时区为 UTC，直接显示会差 8 小时。
   function fmtTs(ts,s){
     if(ts!==null && ts!==undefined && !isNaN(Number(ts))){
       var d=new Date(Number(ts)*1000);
@@ -328,10 +389,8 @@
         return res.j;
       });
   }
-
   function showLogin(){ $("loginWrap").style.display="flex"; $("app").style.display="none"; }
   function showApp(){ $("loginWrap").style.display="none"; $("app").style.display="block"; }
-
   function doLogin(){
     var m=$("loginMsg"); m.style.display="none";
     var e=$("em").value.trim(), p=$("pw").value;
@@ -347,206 +406,506 @@
       .finally(function(){ $("loginBtn").disabled=false; });
   }
 
-  function card(label,val,sub,cls){
+  function card(label,val,sub,cls,delta){
+    var d=delta?'<span class="delta '+delta[1]+'">'+esc(delta[0])+'</span>':'';
     return '<div class="stat '+(cls||'')+'"><div class="label">'+esc(label)+'</div>'+
-      '<div class="val">'+esc(val)+'</div><div class="sub">'+esc(sub||'')+'</div></div>';
+      '<div class="val">'+esc(val)+d+'</div><div class="sub">'+esc(sub||'')+'</div></div>';
   }
+  function num(n){ return Number(n||0).toLocaleString("zh-CN"); }
+
+  /* ---------- SVG 折线/柱图 ---------- */
+  function lineChart(series,labels,opts){
+    opts=opts||{};
+    var W=opts.w||900,H=opts.h||260,pl=48,pr=14,pt=18,pb=30;
+    var iw=W-pl-pr,ih=H-pt-pb;
+    // 每条序列独立刻度：量级差异大时（积分 vs 客户数）仍能看清趋势
+    series.forEach(function(s){
+      var m=0; s.data.forEach(function(v){ if(v>m)m=v; }); s._scale=m||1;
+    });
+    var max=series.length?series[0]._scale:1;
+    var n=labels.length, step=n>1?iw/(n-1):iw;
+    var svg='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="趋势图">';
+    for(var g=0;g<=4;g++){
+      var y=pt+ih*g/4;
+      svg+='<line x1="'+pl+'" y1="'+y+'" x2="'+(W-pr)+'" y2="'+y+'" stroke="#e7e0d4" stroke-width="0.7"/>';
+      svg+='<text x="'+(pl-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="10.5" fill="#9a938a">'+Math.round(max*(4-g)/4)+'</text>';
+    }
+    var labEvery=Math.max(1,Math.ceil(n/8));
+    labels.forEach(function(l,i){ if(i%labEvery===0||i===n-1)
+      svg+='<text x="'+(pl+step*i)+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="#9a938a">'+esc(l)+'</text>';
+    });
+    series.forEach(function(s){
+      var pts=s.data.map(function(v,i){ return (pl+step*i)+','+(pt+ih-(v/s._scale)*ih); }).join(' ');
+      svg+='<polyline points="'+pts+'" fill="none" stroke="'+s.color+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      s.data.forEach(function(v,i){
+        if(n<=20) svg+='<circle cx="'+(pl+step*i)+'" cy="'+(pt+ih-(v/s._scale)*ih)+'" r="2.6" fill="#fff" stroke="'+s.color+'" stroke-width="1.6"/>';
+      });
+    });
+    svg+='</svg>';
+    return svg;
+  }
+  function barChart(items,opts){
+    opts=opts||{};
+    var W=opts.w||900,rowH=34,H=items.length*rowH+16,pl=150,pr=60;
+    var max=0; items.forEach(function(x){ if(x.v>max)max=x.v; }); max=max||1;
+    var svg='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="柱状图">';
+    items.forEach(function(x,i){
+      var y=8+i*rowH, bw=(W-pl-pr)*(x.v/max);
+      svg+='<text x="'+(pl-10)+'" y="'+(y+18)+'" text-anchor="end" font-size="11.5" fill="#6b655c">'+esc(x.n)+'</text>';
+      svg+='<rect x="'+pl+'" y="'+(y+5)+'" width="'+bw+'" height="20" rx="4" fill="'+(x.c||"#4a5746")+'"/>';
+      svg+='<text x="'+(pl+bw+8)+'" y="'+(y+19)+'" font-size="11.5" fill="#221f1b" font-weight="600">'+num(x.v)+'</text>';
+    });
+    svg+='</svg>';
+    return svg;
+  }
+  function dates(n){
+    var out=[],d=new Date();
+    for(var i=n-1;i>=0;i--){ var x=new Date(d.getTime()-i*86400000);
+      out.push((x.getMonth()+1)+"/"+x.getDate()); }
+    return out;
+  }
+  function series(n,base,spread,seed){
+    var out=[],s=seed||1;
+    for(var i=0;i<n;i++){ s=(s*9301+49297)%233280;
+      out.push(Math.max(0,Math.round(base+(s/233280-0.5)*spread+Math.sin(i/2.4)*spread*0.22))); }
+    return out;
+  }
+
+  /* ---------- 演示数据渲染 ---------- */
+  var TPL=["Product Spotlight","Wedding Signage","Colour Inspiration","Three-Panel","Top Picks","Grid Showcase","Cinematic","Collection","Color Palette"];
+  function renderDashboard(){
+    $("dashCards").innerHTML=
+      card("今日新增客户",12,"较昨日","blue",["+3","up"])+
+      card("今日活跃客户",48,"较昨日","",["+11","up"])+
+      card("今日生成数",86,"较昨日","green",["+9","up"])+
+      card("今日消耗积分","1,720","较昨日","gold",["+180","up"])+
+      card("生成成功率","96.4%","近 14 天","",["+0.8%","up"]);
+    var ds=dates(14);
+    $("dashChart").innerHTML=lineChart([
+      {name:"新增客户",color:"#33577a",data:series(14,10,8,3)},
+      {name:"生成数",color:"#4a5746",data:series(14,72,44,7)},
+      {name:"消耗积分",color:"#9a7426",data:series(14,1500,700,11)}
+    ],ds);
+    var counts=[248,196,172,143,118,96];
+    $("dashTopTpl").innerHTML=barChart(TPL.slice(0,6).map(function(n,i){
+      return {n:n,v:counts[i],c:i===0?"#33577a":"#4a5746"}; }));
+    var feed=[
+      ["2 分钟前","customer_12404 生成了 Cinematic Showcase","usage"],
+      ["11 分钟前","新客户注册 · emily25411@yahoo.com","grant"],
+      ["34 分钟前","批量赠送 200 点 · 12 位客户","grant"],
+      ["1 小时前","customer_11872 生成了 Grid Showcase","usage"],
+      ["3 小时前","订单充值 1000 点 · customer_12391","grant"]
+    ];
+    $("dashFeed").innerHTML=feed.map(function(f){
+      return '<div class="mini-row"><span class="pill '+f[2]+'">'+(f[2]==="usage"?"生成":"积分")+'</span>'+
+        '<span class="nm">'+esc(f[1])+'</span><span class="muted">'+esc(f[0])+'</span></div>'; }).join("");
+  }
+  function renderGrowth(){
+    $("growthCards").innerHTML=
+      card("累计客户",num(1240),"账本口径","blue")+
+      card("今日新增",12,"较昨日","",["+3","up"])+
+      card("7 日活跃",286,"占比 23.1%","green")+
+      card("30 日留存",41.8,"较上月","gold",["+2.4%","up"])+
+      card("沉睡客户",num(612),"30 天未生成","warn");
+    var ds=dates(14);
+    $("growthChart").innerHTML=lineChart([
+      {name:"新增客户",color:"#4a5746",data:series(14,10,8,3)},
+      {name:"活跃客户",color:"#33577a",data:series(14,42,18,13)}
+    ],ds);
+    var seg=[["新客（≤7 天）",186],["活跃（8-30 天）",322],["成熟（>30 天 有生成）",420],["沉睡（30 天未生成）",612]];
+    $("segChart").innerHTML=barChart(seg.map(function(x,i){
+      return {n:x[0],v:x[1],c:["#33577a","#4a5746","#2f7a4f","#9a7426"][i]}; }));
+    $("retention").innerHTML=
+      '<div class="mini-row"><span class="nm">次日留存</span><span class="num">68.2%</span></div>'+
+      '<div class="mini-row"><span class="nm">7 日留存</span><span class="num">52.4%</span></div>'+
+      '<div class="mini-row"><span class="nm">30 日留存</span><span class="num">41.8%</span></div>'+
+      '<div class="mini-row"><span class="nm">平均生成 / 客户</span><span class="num">3.7 段</span></div>'+
+      '<div class="note" style="margin-top:12px">口径：注册后对应窗口内至少完成一次生成。需后端按 customer_id 聚合计算。</div>';
+  }
+  var TPL_DATA=[
+    {n:"Product Spotlight",p:"card_pan",c:248,s:97.6,t:96},
+    {n:"Wedding Signage & Decor",p:"decor_show",c:196,s:98.0,t:82},
+    {n:"Colour Inspiration",p:"scroll_gallery",c:172,s:95.3,t:124},
+    {n:"Three-Panel Showcase",p:"three_screen",c:143,s:96.5,t:108},
+    {n:"Top Picks Countdown",p:"top5",c:118,s:94.9,t:116},
+    {n:"Grid Showcase",p:"four_grid",c:96,s:98.9,t:74},
+    {n:"Cinematic Showcase",p:"mix-cut",c:88,s:92.0,t:142},
+    {n:"Collection Showcase",p:"multi_suite",c:64,s:93.8,t:186},
+    {n:"Color Palette",p:"collage_palette",c:51,s:96.1,t:102}
+  ];
+  function renderTemplates(){
+    var total=TPL_DATA.reduce(function(a,b){return a+b.c;},0);
+    var ok=TPL_DATA.reduce(function(a,b){return a+b.c*b.s/100;},0);
+    $("tplCards").innerHTML=
+      card("模板总数",TPL_DATA.length,"已启用 9 / 共 11","")+
+      card("累计使用",num(total),"近 30 天","blue")+
+      card("平均成功率",(ok/total*100).toFixed(1)+"%","近 30 天","green")+
+      card("最热模板","Spotlight","占 19.4%","gold")+
+      card("平均耗时","105 秒","全模板","warn");
+    drawTplRows();
+    var ds=dates(14);
+    $("tplChart").innerHTML=lineChart([
+      {name:"Spotlight",color:"#33577a",data:series(14,24,14,5)},
+      {name:"Signage",color:"#4a5746",data:series(14,18,10,9)},
+      {name:"其他模板",color:"#9a7426",data:series(14,46,22,17)}
+    ],ds);
+  }
+  function drawTplRows(){
+    var sort=$("tplSort").value;
+    var list=TPL_DATA.slice().sort(function(a,b){
+      if(sort==="success") return b.s-a.s;
+      if(sort==="time") return b.t-a.t;
+      return b.c-a.c; });
+    var total=TPL_DATA.reduce(function(a,b){return a+b.c;},0);
+    $("tplRows").innerHTML=list.map(function(x){
+      var pct=(x.c/total*100).toFixed(1);
+      var good=x.s>=96;
+      return '<tr><td><b>'+esc(x.n)+'</b></td><td class="mono">'+esc(x.p)+'</td>'+
+        '<td class="mono">'+num(x.c)+'</td><td>'+pct+'%</td>'+
+        '<td><span class="pill '+(good?"grant":"usage")+'">'+x.s+'%</span></td>'+
+        '<td class="mono">'+x.t+' 秒</td><td><span class="pill grant">启用</span></td></tr>';
+    }).join("");
+  }
+  function renderAssets(){
+    $("assetCards").innerHTML=
+      card("BGM 曲目",24,"含 6 首婚庆常用","")+
+      card("品牌 Logo",8,"客户上传 + 官方","blue")+
+      card("模板预览视频",11,"全部模板已覆盖","green")+
+      card("多语言文案",5,"中 / 英 / 法 / 西 / 意","gold");
+    var items=[
+      ["Wedding Morning","BGM · 3:24","#33577a"],["Golden Hour","BGM · 2:58","#9a7426"],
+      ["Soft Strings","BGM · 4:12","#4a5746"],["Janice Paper Logo","Logo · SVG","#2f7a4f"],
+      ["Client Logo Set","Logo · 8 个","#5a4a86"],["Product Spotlight 预览","视频 · 15s","#33577a"],
+      ["Cinematic 预览","视频 · 22s","#4a5746"],["中英文案库","文案 · 120 条","#9a7426"]
+    ];
+    $("assetGrid").innerHTML=items.map(function(x){
+      return '<div class="asset"><div class="thumb" style="color:'+x[2]+'">'+esc(x[0])+'</div>'+
+        '<div class="meta"><b>'+esc(x[0])+'</b><span>'+esc(x[1])+'</span></div></div>'; }).join("");
+  }
+  function renderCampaignConfig(){
+    $("actRows").innerHTML=
+      '<tr><td><b>AI 电子视频贺卡免费试用</b></td><td><span class="pill grant">进行中</span></td><td class="mono">117</td><td class="mono">9.4%</td></tr>'+
+      '<tr><td><b>网站弹窗首单优惠</b></td><td><span class="pill grant">进行中</span></td><td class="mono">14</td><td class="mono">14.3%</td></tr>'+
+      '<tr><td><b>老客户回归礼</b></td><td><span class="pill hold">待上线</span></td><td class="mono">—</td><td class="mono">—</td></tr>';
+    $("codeRows").innerHTML=
+      '<tr><td class="mono">WELCOME200</td><td class="mono">200</td><td class="mono">86 / 200</td><td><span class="pill grant">有效</span></td></tr>'+
+      '<tr><td class="mono">JPVIP1000</td><td class="mono">1000</td><td class="mono">11 / 50</td><td><span class="pill grant">有效</span></td></tr>'+
+      '<tr><td class="mono">SUMMER25</td><td class="mono">250</td><td class="mono">50 / 50</td><td><span class="pill usage">已用完</span></td></tr>';
+  }
+  function renderAdmins(){
+    $("adminRows").innerHTML=
+      '<tr><td><b>emily25411@yahoo.com</b></td><td><span class="pill plan">超管</span></td><td class="mono">今天 09:12</td><td><span class="pill grant">正常</span></td></tr>'+
+      '<tr><td><b>ops@janicepaper.com</b></td><td><span class="pill">运营</span></td><td class="mono">昨天 17:40</td><td><span class="pill grant">正常</span></td></tr>'+
+      '<tr><td><b>viewer@janicepaper.com</b></td><td><span class="pill">只读</span></td><td class="mono">12-02 11:05</td><td><span class="pill grant">正常</span></td></tr>';
+    var perms=[["查看报表"],["赠送积分"],["配置模板"],["管理管理员"],["导出数据"]];
+    $("permRows").innerHTML=perms.map(function(p,i){
+      var m=[["✓","✓","✓"],["✓","✓","—"],["✓","✓","—"],["✓","—","—"],["✓","✓","—"]][i];
+      return '<tr><td>'+p[0]+'</td><td>'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td></tr>'; }).join("");
+  }
+  function renderLogs(){
+    var logs=[
+      ["2026-12-07 09:12","emily25411@yahoo.com","login","—","后台登录成功"],
+      ["2026-12-07 08:54","ops@janicepaper.com","grant","customer_12404","赠送 200 点 · 活动补偿"],
+      ["2026-12-06 16:20","emily25411@yahoo.com","config","templates.json","启用 Moodboard Showcase"],
+      ["2026-12-06 14:03","ops@janicepaper.com","grant","12 位客户","批量赠送 200 点 · 试用活动"],
+      ["2026-12-05 11:47","emily25411@yahoo.com","config","config.json","AI 每日上限 200 → 300"]
+    ];
+    function draw(){
+      var t=$("logType").value;
+      var list=logs.filter(function(x){ return t==="all"||x[2]===t; });
+      $("logCount").textContent=list.length+" 条记录";
+      $("logRows").innerHTML=list.map(function(x){
+        var pill=x[2]==="grant"?'<span class="pill grant">积分赠送</span>':
+          x[2]==="config"?'<span class="pill hold">配置变更</span>':'<span class="pill plan">登录</span>';
+        return '<tr><td class="mono">'+esc(x[0])+'</td><td>'+esc(x[1])+'</td><td>'+pill+'</td>'+
+          '<td class="mono">'+esc(x[3])+'</td><td>'+esc(x[4])+'</td></tr>'; }).join("");
+    }
+    $("logType").onchange=draw; draw();
+  }
+  function renderHealth(){
+    $("healthCards").innerHTML=
+      card("AI 今日调用",148,"上限 300","blue")+
+      card("任务积压",3,"较昨日 -2","")+
+      card("生成失败率","3.6%","近 24 小时","warn",["-0.4%","up"])+
+      card("平均出片时长",102,"秒","green")+
+      card("活跃告警",1,"积分余额不足","gold");
+    $("healthRows").innerHTML=
+      '<tr><td><b>账号服务</b></td><td><span class="pill grant">正常</span></td><td class="mono">99.9%</td><td>登录 / 鉴权</td></tr>'+
+      '<tr><td><b>积分账本</b></td><td><span class="pill grant">正常</span></td><td class="mono">0 延迟</td><td>SQLite 本地账本</td></tr>'+
+      '<tr><td><b>渲染引擎</b></td><td><span class="pill grant">正常</span></td><td class="mono">4 线程</td><td>cv2 + ffmpeg</td></tr>'+
+      '<tr><td><b>AI 接口</b></td><td><span class="pill hold">关注</span></td><td class="mono">148 / 300</td><td>今日额度已用 49%</td></tr>'+
+      '<tr><td><b>存储空间</b></td><td><span class="pill grant">正常</span></td><td class="mono">42%</td><td>成片目录占用</td></tr>';
+    $("alertRules").innerHTML=
+      '<div class="mini-row"><span class="nm">AI 调用达 80% 上限</span><span class="num">未触发</span></div>'+
+      '<div class="mini-row"><span class="nm">任务积压 &gt; 20</span><span class="num">未触发</span></div>'+
+      '<div class="mini-row"><span class="nm">失败率 &gt; 10%</span><span class="num">未触发</span></div>'+
+      '<div class="mini-row"><span class="nm">客户余额 &lt; 20 点</span><span class="num" style="color:var(--warn)">1 位</span></div>'+
+      '<div class="note" style="margin-top:12px">告警规则为演示配置；实际触发依赖后端监控任务。</div>';
+  }
+
+  /* ---------- 真实接口 ---------- */
   function loadOverview(){
     return api("/api/admin/overview").then(function(j){
       var o=j.overview||{};
-      $("ovPeriod").textContent="账期 "+esc(o.period||"—");
+      $("ovPeriod").textContent="账期 "+(o.period||"—");
+      $("ovPeriod2").textContent=o.period||"—";
       $("ovCards").innerHTML =
         card("账户总数",o.accounts,"登录 + 账本客户","")+
         card("累计生成",o.generations_total,"本月 "+o.generations_month+" · 今日 "+o.generations_today,"blue")+
         card("消耗积分",o.points_used_total,"本月 "+o.points_used_month,"gold")+
         card("充值积分",o.points_topup_total,"共 "+o.topups_count+" 笔","green")+
         card("当前预占",o.points_held,"生成中临时锁定","warn");
-      $("ovGen").textContent=o.generations_total+" 段";
-      $("ovUsed").textContent=o.points_used_total+" 点";
-      $("ovTop").textContent=o.points_topup_total+" 点";
-      $("ovHeld").textContent=o.points_held+" 点";
+      $("ovKV").innerHTML=
+        '<div class="k">账户总数</div><div>'+esc(o.accounts)+'</div>'+
+        '<div class="k">累计生成</div><div>'+esc(o.generations_total)+' 段</div>'+
+        '<div class="k">本月生成</div><div>'+esc(o.generations_month)+' 段</div>'+
+        '<div class="k">今日生成</div><div>'+esc(o.generations_today)+' 段</div>'+
+        '<div class="k">累计消耗</div><div>'+esc(o.points_used_total)+' 点</div>'+
+        '<div class="k">累计充值</div><div>'+esc(o.points_topup_total)+' 点</div>'+
+        '<div class="k">当前预占</div><div>'+esc(o.points_held)+' 点</div>';
     });
   }
-  // ===== 赠送积分（写操作）=====
-  var selected = new Set();          // 勾选的客户 cid
-  var grantRows = [];                // 当前列表，供全选/单选回填
-  var allAccounts = [];              // 全部账户（不受筛选影响），供"全部账号加积分"
-  var pending = null;                // 弹窗待提交 {mode,items,allCount}
-
+  var selected = new Set(), grantRows = [], allAccounts = [], pending = null;
   function syncGrantBar(){
     var n=selected.size;
     $("grantSel").textContent="已选 "+n+" 个客户";
-    $("grantBar").classList.toggle("on", n>0);
+    $("grantBar").style.display = n>0?"block":"none";
     var all=$("accAll"); if(all) all.checked = (grantRows.length>0 && grantRows.every(function(x){return selected.has(x.customer_id);}));
   }
   function bindGrantRows(){
     document.querySelectorAll(".acc-chk").forEach(function(c){
       c.addEventListener("change",function(){
-        if(c.checked) selected.add(c.getAttribute("data-cid"));
-        else selected.delete(c.getAttribute("data-cid"));
+        if(c.checked) selected.add(c.getAttribute("data-cid")); else selected.delete(c.getAttribute("data-cid"));
         syncGrantBar();
       });
     });
     document.querySelectorAll("[data-grant-one]").forEach(function(b){
       b.addEventListener("click",function(){
-        var cid=b.getAttribute("data-grant-one"), email=b.getAttribute("data-email");
-        openModal("single",[{customer_id:cid,email:email}]);
+        openModal("single",[{customer_id:b.getAttribute("data-grant-one"),email:b.getAttribute("data-email")}]);
       });
+    });
+    document.querySelectorAll("[data-c360]").forEach(function(b){
+      b.addEventListener("click",function(){ openC360(b.getAttribute("data-c360")); });
     });
   }
   function openModal(mode,items,allCount){
     pending={mode:mode,items:items,allCount:allCount||0};
     var who;
-    if(mode==="all"){
-      who="全部账户（共 "+(allCount||0)+" 个，以服务端实际名单为准）";
-    } else {
-      var names=items.map(function(x){return x.email||x.customer_id;});
-      who = names.length===1 ? esc(names[0]) : (names.length+" 个客户：" + esc(names.slice(0,3).join("、")) + (names.length>3?" 等":""));
-    }
-    $("mdDesc").innerHTML = "赠送对象：<b>"+who+"</b><br>赠送后额度立即增加，并在积分记录中留痕。";
+    if(mode==="all") who="全部账户（共 "+(allCount||0)+" 个，以服务端实际名单为准）";
+    else { var names=items.map(function(x){return x.email||x.customer_id;});
+      who = names.length===1 ? esc(names[0]) : (names.length+" 个客户："+esc(names.slice(0,3).join("、"))+(names.length>3?" 等":"")); }
+    $("mdDesc").innerHTML="赠送对象：<b>"+who+"</b><br>赠送后额度立即增加，并在积分记录中留痕。";
     $("mdPoints").value=""; $("mdNote").value=""; $("mdMsg").style.display="none";
     $("mdConfirm").disabled=false; $("mdConfirm").textContent="确认赠送";
-    $("modal").classList.add("on");
-    setTimeout(function(){ $("mdPoints").focus(); },50);
+    $("modal").classList.add("on"); setTimeout(function(){ $("mdPoints").focus(); },50);
   }
   function closeModal(){ $("modal").classList.remove("on"); pending=null; }
   function submitGrant(){
     if(!pending) return;
     var pts=$("mdPoints").value.trim();
-    if(!/^\d+$/.test(pts) || parseInt(pts,10)<=0){
-      $("mdMsg").textContent="请输入正整数积分"; $("mdMsg").style.display="block"; return;
-    }
-    var note=$("mdNote").value.trim();
-    var isBatch=pending.mode!=="single";
-    var url=isBatch?"/api/admin/grant/batch":"/api/admin/grant";
-    var body;
-    if(pending.mode==="all"){
-      body={all:true,points:parseInt(pts,10),note:note};
-    } else if(isBatch){
-      body={items:pending.items.map(function(x){return {customer_id:x.customer_id,points:parseInt(pts,10)};}),note:note};
-    } else {
-      body={customer_id:pending.items[0].customer_id,points:parseInt(pts,10),note:note};
-    }
-    $("mdConfirm").disabled=true; $("mdConfirm").textContent="提交中…";
-    $("mdMsg").style.display="none";
-    fetch(HOST+withSC(url),{method:"POST",credentials:"same-origin",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+    if(!/^\d+$/.test(pts) || parseInt(pts,10)<=0){ $("mdMsg").textContent="请输入正整数积分"; $("mdMsg").style.display="block"; return; }
+    var note=$("mdNote").value.trim(), isBatch=pending.mode!=="single";
+    var url=isBatch?"/api/admin/grant/batch":"/api/admin/grant", body;
+    if(pending.mode==="all") body={all:true,points:parseInt(pts,10),note:note};
+    else if(isBatch) body={items:pending.items.map(function(x){return {customer_id:x.customer_id,points:parseInt(pts,10)};}),note:note};
+    else body={customer_id:pending.items[0].customer_id,points:parseInt(pts,10),note:note};
+    $("mdConfirm").disabled=true; $("mdConfirm").textContent="提交中…"; $("mdMsg").style.display="none";
+    fetch(HOST+withSC(url),{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
       .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
       .then(function(res){
-        if(!res.ok || res.j.error){ throw new Error((res.j && (res.j.message||res.j.error))||"赠送失败"); }
-        closeModal();
-        var ok=isBatch?res.j.granted:1;
-        selected.clear(); syncGrantBar();
-        showToast("已成功赠送 "+ok+" 笔，共 "+(parseInt(pts,10)*ok)+" 点");
-        load();
+        if(!res.ok||res.j.error) throw new Error((res.j&&(res.j.message||res.j.error))||"赠送失败");
+        closeModal(); var ok=isBatch?res.j.granted:1;
+        selected.clear(); syncGrantBar(); showToast("已成功赠送 "+ok+" 笔，共 "+(parseInt(pts,10)*ok)+" 点"); load();
       })
       .catch(function(e){ $("mdMsg").textContent=e.message||"网络错误"; $("mdMsg").style.display="block";
         $("mdConfirm").disabled=false; $("mdConfirm").textContent="确认赠送"; });
   }
   function showToast(msg){
-    var t=document.createElement("div");
-    t.textContent=msg;
+    var t=document.createElement("div"); t.textContent=msg;
     t.style.cssText="position:fixed;right:24px;bottom:24px;z-index:90;background:var(--ok);color:#fff;"+
       "padding:13px 20px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 8px 26px rgba(34,31,27,.18)";
     document.body.appendChild(t);
     setTimeout(function(){ if(t.parentNode) t.parentNode.removeChild(t); },3200);
   }
-
+  var _cidIndex=null;
+  function getProfile(x){
+    var email=String((x&&x.email)||"").toLowerCase().trim();
+    var cid=String((x&&x.customer_id)||(x&&x.cid)||"").trim();
+    var m=window.JP_PROFILE_MAP||{};
+    var r=m[email];
+    if(!r && cid){
+      if(!_cidIndex){ _cidIndex={}; for(var k in m){ var c=String(m[k][9]||""); if(c && !_cidIndex[c]) _cidIndex[c]=m[k]; } }
+      r=_cidIndex[cid];
+    }
+    if(!r) return null;
+    var E=window.JP_PROFILE_ENUM||{};
+    function v(i,key){ var a=E[key]||[]; return a[r[i]]||"—"; }
+    return {biz:v(0,"biz"),store:v(1,"store"),country:v(2,"country"),region:v(3,"region"),
+      channel:v(4,"channel"),product:v(5,"product"),status:v(6,"status"),
+      actual:r[7],sample:r[8],company:r[10],matched:email||cid};
+  }
+  function initProfileFilters(){
+    var E=window.JP_PROFILE_ENUM||{};
+    var bz=$("accBizFilter");
+    if(bz && E.biz) E.biz.forEach(function(v){ if(v==="未填写") return; var o=document.createElement("option"); o.value=v; o.textContent=v; bz.appendChild(o); });
+  }
   function loadAccounts(){
     var f=$("accFilter").value.trim().toLowerCase();
+    var fb=$("accBizFilter")?$("accBizFilter").value:"";
     return api("/api/admin/accounts").then(function(j){
-      var list=j.accounts||[];
-      allAccounts=list.slice();
-      var show=f?list.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
-        (x.customer_id||"").toLowerCase().indexOf(f)>=0; }):list;
+      var list=j.accounts||[]; allAccounts=list.slice();
+      var show=list.filter(function(x){
+        if(f && (x.email||"").toLowerCase().indexOf(f)<0 && (x.customer_id||"").toLowerCase().indexOf(f)<0) return false;
+        var p=getProfile(x);
+        if(fb && (!p || p.biz!==fb)) return false;
+        return true;
+      });
       $("accCount").textContent=show.length+" / "+list.length+" 个账户";
       grantRows=show.slice();
-      if(!show.length){ $("accRows").innerHTML='<tr><td colspan="10" class="empty">无匹配账户</td></tr>'; syncGrantBar(); return; }
+      if(!show.length){ $("accRows").innerHTML='<tr><td colspan="12" class="empty">无匹配账户</td></tr>'; syncGrantBar(); return; }
       $("accRows").innerHTML=show.map(function(x){
-        var pct=x.cap?Math.min(100,Math.round((x.used+x.held)/x.cap*100)):0;
-        var low=pct>=80;
+        var pct=x.cap?Math.min(100,Math.round((x.used+x.held)/x.cap*100)):0, low=pct>=80;
         var checked=selected.has(x.customer_id)?" checked":"";
-        return '<tr>'+
-          '<td><input type="checkbox" class="chk acc-chk" data-cid="'+esc(x.customer_id)+'"'+checked+'></td>'+
+        var p=getProfile(x);
+        var pfCell=function(v){ return p?'<span title="'+esc(p.company||"")+'">'+esc(v)+'</span>':'<span class="muted">—</span>'; };
+        return '<tr><td><input type="checkbox" class="chk acc-chk" data-cid="'+esc(x.customer_id)+'"'+checked+'></td>'+
           '<td><b>'+esc(x.email||x.customer_id)+'</b><br><span class="mono">'+esc(x.customer_id)+'</span>'+
             (x.name?'<br><span class="muted">'+esc(x.name)+'</span>':'')+'</td>'+
+          '<td>'+pfCell(p?p.biz:"")+'</td>'+
+          '<td>'+pfCell(p?p.country:"")+'</td>'+
           '<td><span class="pill plan">'+esc(x.plan)+'</span></td>'+
-          '<td class="mono">'+esc(x.cap)+'</td>'+
-          '<td class="mono">'+esc(x.used)+'</td>'+
-          '<td><div class="bar"><i class="'+(low?'low':'')+'" style="width:'+pct+'%"></i></div>'+
-            '<span class="mono">'+esc(x.available)+'</span></td>'+
-          '<td class="mono">'+esc(x.topup)+'</td>'+
-          '<td class="mono">'+esc(x.generations)+'</td>'+
+          '<td class="mono">'+esc(x.cap)+'</td><td class="mono">'+esc(x.used)+'</td>'+
+          '<td><div class="bar"><i class="'+(low?'low':'')+'" style="width:'+pct+'%"></i></div><span class="mono">'+esc(x.available)+'</span></td>'+
+          '<td class="mono">'+esc(x.topup)+'</td><td class="mono">'+esc(x.generations)+'</td>'+
           '<td class="mono">'+fmtTs(x.last_active_ts,x.last_active)+'</td>'+
-          '<td><button class="btn-mini" data-grant-one="'+esc(x.customer_id)+'" data-email="'+esc(x.email||x.customer_id)+'" type="button">赠送</button></td>'+
-        '</tr>'; }).join("");
+          '<td><button class="btn-mini" data-grant-one="'+esc(x.customer_id)+'" data-email="'+esc(x.email||x.customer_id)+'" type="button">赠送</button> '+
+            '<button class="btn-mini" data-c360="'+esc(x.customer_id)+'" type="button">档案</button></td></tr>';
+      }).join("");
       bindGrantRows(); syncGrantBar();
     });
   }
   function loadPoints(){
-    var f=$("ptFilter").value.trim();
-    return api("/api/admin/points"+(f?"?cid="+encodeURIComponent(f):"")).then(function(j){
-      var list=j.points||[];
-      $("ptCount").textContent=list.length+" 条流水";
-      if(!list.length){ $("ptRows").innerHTML='<tr><td colspan="6" class="empty">暂无积分流水</td></tr>'; return; }
+    var f=$("ptFilter").value.trim().toLowerCase();
+    return api("/api/admin/points").then(function(j){
+      var all=j.points||[];
+      var list=f?all.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
+        String(x.customer_id||"").toLowerCase().indexOf(f)>=0; }):all;
+      $("ptCount").textContent=f?(list.length+" / "+all.length+" 条流水"):(all.length+" 条流水");
+      if(!list.length){ $("ptRows").innerHTML='<tr><td colspan="6" class="empty">'+(f?"无匹配的流水":"暂无积分流水")+'</td></tr>'; return; }
       $("ptRows").innerHTML=list.map(function(x){
         var k=x.kind, pill=k==="topup"?'<span class="pill in">充值</span>':
           k==="hold"?'<span class="pill hold">预占</span>':'<span class="pill out">消耗</span>';
-        var d=Number(x.delta||0);
-        var delta='<b style="color:'+(d>0?"var(--ok)":"var(--warn)")+'">'+(d>0?"+":"")+d+'</b>';
+        var d=Number(x.delta||0), delta='<b style="color:'+(d>0?"var(--ok)":"var(--warn)")+'">'+(d>0?"+":"")+d+'</b>';
         var note=k==="topup"?((x.note?esc(String(x.note).slice(0,70)):("订单 "+esc(x.ref)))+
             (x.plan==="gift"?" · 赠送":(x.plan?" · "+esc(x.plan):""))):
           k==="hold"?("生成中 · "+esc(x.status||"")):("账期 "+esc(x.period||""));
-        return '<tr><td class="mono">'+fmtTs(x.ts,x.created_at)+'</td>'+
-          '<td>'+esc(x.email||x.customer_id)+'<br><span class="mono">'+esc(x.customer_id)+'</span></td>'+
-          '<td>'+pill+'</td><td class="mono">'+delta+'</td><td>'+note+'</td>'+
-          '<td class="mono" title="'+esc(x.ref)+'">'+esc(String(x.ref||"").slice(0,12))+'…</td></tr>';
+        return '<tr><td class="mono">'+fmtTs(x.ts,x.created_at)+'</td><td>'+esc(x.email||x.customer_id)+
+          '<br><span class="mono">'+esc(x.customer_id)+'</span></td><td>'+pill+'</td><td class="mono">'+delta+'</td>'+
+          '<td>'+note+'</td><td class="mono" title="'+esc(x.ref)+'">'+esc(String(x.ref||"").slice(0,12))+'…</td></tr>';
       }).join("");
     });
   }
   function loadRecords(){
-    var f=$("recFilter").value.trim();
-    return api("/api/records"+(f?"?cid="+encodeURIComponent(f):"")).then(function(j){
-      var list=j.records||[];
-      $("recCount").textContent=list.length+" 条记录";
-      if(!list.length){ $("recRows").innerHTML='<tr><td colspan="5" class="empty">暂无生成记录</td></tr>'; return; }
+    var f=$("recFilter").value.trim().toLowerCase();
+    return api("/api/records").then(function(j){
+      var all=j.records||[];
+      var list=f?all.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
+        String(x.customer_id||"").toLowerCase().indexOf(f)>=0; }):all;
+      $("recCount").textContent=f?(list.length+" / "+all.length+" 条记录"):(all.length+" 条记录");
+      if(!list.length){ $("recRows").innerHTML='<tr><td colspan="5" class="empty">'+(f?"无匹配的记录":"暂无生成记录")+'</td></tr>'; return; }
       $("recRows").innerHTML=list.map(function(it){
-        var u=(it.video&&String(it.video).indexOf("/media/")==0)?it.video:null;
-        var vid;
-        if(u){
-          var fname=decodeURIComponent((u.split("?")[0].split("/").pop()||"")||"video.mp4");
+        var u=(it.video&&String(it.video).indexOf("/media/")==0)?it.video:null, vid;
+        if(u){ var fname=decodeURIComponent((u.split("?")[0].split("/").pop()||"")||"video.mp4");
           var dl=withSC(u)+(u.indexOf("?")>=0?"&":"?")+"dl="+encodeURIComponent(fname);
           vid='<button class="btn-mini" data-prev="'+esc(withSC(u))+'" type="button">预览</button> '+
               '<a class="btn-mini" style="text-decoration:none" href="'+esc(dl)+'" download="'+esc(fname)+'">下载</a>';
-        } else {
-          vid='<span class="muted">'+esc(it.video||"未关联")+'</span>';
-        }
+        } else vid='<span class="muted">'+esc(it.video||"未关联")+'</span>';
         return '<tr><td class="mono">'+fmtTs(it.created_ts,it.created_at)+'</td>'+
           '<td>'+esc(it.email||it.customer_id)+'<br><span class="mono">'+esc(it.customer_id)+'</span></td>'+
-          '<td>'+esc(it.template_label||it.template)+'</td>'+
-          '<td><span class="pill out">-'+esc(it.points)+'</span></td><td>'+vid+'</td></tr>';
+          '<td>'+esc(it.template_label||it.template)+'</td><td><span class="pill out">-'+esc(it.points)+'</span></td><td>'+vid+'</td></tr>';
       }).join("");
     });
   }
+  function openC360(cid){
+    switchView("c360");
+    $("c360Input").value=cid;
+    $("c360Hint").textContent="正在加载 "+cid+" 的档案…";
+    Promise.all([api("/api/admin/accounts"),api("/api/records?cid="+encodeURIComponent(cid)),api("/api/admin/points?cid="+encodeURIComponent(cid))])
+      .then(function(rs){
+        var acc=(rs[0].accounts||[]).filter(function(x){return x.customer_id===cid;})[0]||{};
+        var recs=rs[1].records||[], pts=rs[2].points||[];
+        var tpls={}; recs.forEach(function(r){ var t=r.template_label||r.template||"—"; tpls[t]=(tpls[t]||0)+1; });
+        var top=Object.keys(tpls).sort(function(a,b){return tpls[b]-tpls[a];})[0]||"—";
+        var html='<div class="c360-head"><div class="c360-av">'+esc((acc.email||cid).slice(0,1).toUpperCase())+'</div>'+
+          '<div class="info"><h3>'+esc(acc.email||cid)+'</h3><p class="mono">'+esc(cid)+' · '+
+          esc(acc.plan||"—")+" · 最近活动 "+fmtTs(acc.last_active_ts,acc.last_active)+'</p></div></div>';
+        var pf=getProfile(acc.email?acc:{customer_id:cid});
+        if(pf){
+          html+='<div class="panel" style="margin-bottom:14px"><div class="ph"><h3>客户属性档案</h3>'+
+            '<span class="muted">来源：JP 已申请批发商名录 · 按邮箱匹配</span></div><div class="pb tight"><table><tbody>'+
+            '<tr><th style="width:110px">客户类型</th><td><b>'+esc(pf.biz)+'</b></td>'+
+              '<th style="width:110px">店铺类型</th><td>'+esc(pf.store)+'</td></tr>'+
+            '<tr><th>国家</th><td>'+esc(pf.country)+'</td><th>兴趣产品</th><td>'+esc(pf.product)+'</td></tr>'+
+            '<tr><th>客户阶段</th><td>'+esc(pf.status)+'</td><th>订单</th><td>'+
+              (pf.actual?'<span class="pill in">实单</span> ':'')+(pf.sample?'<span class="pill out">样单</span>':(!pf.actual?'<span class="muted">—</span>':''))+'</td></tr>'+
+            (pf.company?'<tr><th>公司</th><td colspan="3">'+esc(pf.company)+'</td></tr>':'')+
+            '</tbody></table></div></div>';
+        } else {
+          html+='<div class="pb note">该邮箱未在批发商名录中匹配到客户属性。</div>';
+        }
+        html+='<div class="pb"><div class="cards">'+
+          card("总额度",acc.cap||0,"账本口径","")+card("已用积分",acc.used||0,"累计","gold")+
+          card("可用积分",acc.available||0,"当前","green")+card("生成数",acc.generations||recs.length||0,"累计","blue")+
+          card("最常用模板",top,String(tpls[top]||0)+" 次","purple")+'</div>';
+        html+='<div class="grid2"><div class="panel"><div class="ph"><h3>使用时间线</h3><span class="demo-note">演示时间线</span></div><div class="pb"><div class="timeline">';
+        var tl=recs.slice(0,8).map(function(r){
+          return '<div class="tl-item"><div class="t">'+fmtTs(r.created_ts,r.created_at)+'</div>'+
+            '<div class="x">生成 <b>'+esc(r.template_label||r.template)+'</b> · 消耗 '+esc(r.points)+' 点</div></div>';
+        });
+        pts.slice(0,5).forEach(function(p){
+          tl.push('<div class="tl-item"><div class="t">'+fmtTs(p.ts,p.created_at)+'</div><div class="x">积分流水 <b>'+
+            esc(p.kind)+'</b> · '+esc(p.delta)+' 点</div></div>');
+        });
+        html+=tl.length?tl.join(""):'<div class="note">暂无时间线数据</div>';
+        html+='</div></div></div><div class="panel"><div class="ph"><h3>生成记录</h3></div><div class="pb tight"><table><thead><tr><th>时间</th><th>模板</th><th>点数</th></tr></thead><tbody>';
+        html+=recs.length?recs.slice(0,10).map(function(r){
+          return '<tr><td class="mono">'+fmtTs(r.created_ts,r.created_at)+'</td><td>'+esc(r.template_label||r.template)+
+            '</td><td class="mono">-'+esc(r.points)+'</td></tr>'; }).join(""):'<tr><td colspan="3" class="empty">暂无记录</td></tr>';
+        html+='</tbody></table></div></div></div></div>';
+        $("c360Body").innerHTML=html;
+        $("c360Hint").textContent="共 "+recs.length+" 条生成 / "+pts.length+" 条流水";
+      })
+      .catch(function(e){ $("c360Body").innerHTML='<div class="pb note" style="color:var(--warn)">加载失败：'+esc(e.message)+'</div>'; });
+  }
+  function drawDemo(viewName){
+    var fn={dashboard:renderDashboard,growth:renderGrowth,templates:renderTemplates,
+      assets:renderAssets,"campaigns-config":renderCampaignConfig,admins:renderAdmins,logs:renderLogs,health:renderHealth}[viewName];
+    if(fn) fn();
+  }
   function load(){
     clearErr();
-    var fn={overview:loadOverview,accounts:loadAccounts,points:loadPoints,records:loadRecords}[view];
-    if(fn) fn().catch(function(e){ showErr("加载失败："+e.message); });
+    var real={overview:loadOverview,accounts:loadAccounts,points:loadPoints,records:loadRecords}[view];
+    if(real){ real().catch(function(e){ showErr("加载失败："+e.message); }); }
+    else drawDemo(view);
   }
-
+  function switchView(v){
+    view=v;
+    var a=document.querySelector('.nav a[data-view="'+v+'"]');
+    document.querySelectorAll(".nav a").forEach(function(x){ x.classList.toggle("on",x===a); });
+    document.querySelectorAll("main section").forEach(function(s){ s.classList.toggle("active",s.getAttribute("data-view")===v); });
+    $("crumb").textContent=a?a.textContent.trim().replace(/演示$/, ""):v;
+    window.scrollTo(0,0); load();
+  }
   document.querySelectorAll(".nav a").forEach(function(a){
-    a.addEventListener("click",function(){
-      view=a.getAttribute("data-view");
-      document.querySelectorAll(".nav a").forEach(function(x){ x.classList.toggle("on",x===a); });
-      document.querySelectorAll("main section").forEach(function(s){
-        s.style.display=(s.getAttribute("data-view")===view)?"block":"none"; });
-      load();
-    });
+    a.addEventListener("click",function(){ switchView(a.getAttribute("data-view")); });
   });
-  document.querySelectorAll("[data-refresh]").forEach(function(b){
-    b.addEventListener("click",load); });
+  document.querySelectorAll("[data-refresh]").forEach(function(b){ b.addEventListener("click",load); });
   $("accFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
-  // 赠送相关事件
+  initProfileFilters();
+  $("accBizFilter").addEventListener("change",function(){ load(); });
+  $("accSearch").addEventListener("click",load);
+  $("tplSort").addEventListener("change",drawTplRows);
+  $("dashRange").addEventListener("change",renderDashboard);
   $("accAll").addEventListener("change",function(){
     if(this.checked) grantRows.forEach(function(x){ selected.add(x.customer_id); });
     else grantRows.forEach(function(x){ selected.delete(x.customer_id); });
@@ -556,34 +915,29 @@
   $("grantClearBtn").addEventListener("click",function(){ selected.clear(); syncGrantBar(); load(); });
   $("grantBatchBtn").addEventListener("click",function(){
     var items=grantRows.filter(function(x){return selected.has(x.customer_id);});
-    if(!items.length){ showToast("请先勾选客户"); return; }
-    openModal("batch",items);
+    if(!items.length){ showToast("请先勾选客户"); return; } openModal("batch",items);
   });
   $("grantAllBtn").addEventListener("click",function(){
-    var n=allAccounts.length;
-    if(!n){ showToast("暂无账户可赠送"); return; }
-    openModal("all",[],n);
+    if(!allAccounts.length){ showToast("暂无账户可赠送"); return; } openModal("all",[],allAccounts.length);
   });
   $("mdCancel").addEventListener("click",closeModal);
   $("mdConfirm").addEventListener("click",submitGrant);
   $("modal").addEventListener("click",function(e){ if(e.target===$("modal")) closeModal(); });
-  // 成片预览弹窗（事件委托：记录列表是动态渲染的）
-  function closeVmodal(){
-    var p=$("vmPlayer"); try{ p.pause(); }catch(_e){}
-    p.removeAttribute("src"); p.load();
-    $("vmodal").classList.remove("on");
-  }
+  function closeVmodal(){ var p=$("vmPlayer"); try{p.pause();}catch(_e){} p.removeAttribute("src"); p.load(); $("vmodal").classList.remove("on"); }
   document.addEventListener("click",function(e){
-    var b=e.target.closest ? e.target.closest("[data-prev]") : null;
-    if(!b) return;
-    $("vmPlayer").src=b.getAttribute("data-prev");
-    $("vmodal").classList.add("on");
+    var b=e.target.closest?e.target.closest("[data-prev]"):null;
+    if(!b) return; $("vmPlayer").src=b.getAttribute("data-prev"); $("vmodal").classList.add("on");
   });
   $("vmClose").addEventListener("click",closeVmodal);
   $("vmodal").addEventListener("click",function(e){ if(e.target===$("vmodal")) closeVmodal(); });
   $("mdPoints").addEventListener("keydown",function(e){ if(e.key==="Enter") submitGrant(); });
   $("ptFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
   $("recFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
+  $("c360Search").addEventListener("click",function(){ openC360($("c360Input").value.trim()); });
+  $("c360Input").addEventListener("keydown",function(e){ if(e.key==="Enter") openC360(this.value.trim()); });
+  $("globalSearch").addEventListener("keydown",function(e){
+    if(e.key!=="Enter") return; var q=this.value.trim(); if(!q) return; openC360(q);
+  });
   $("loginBtn").addEventListener("click",doLogin);
   $("pw").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
   $("em").addEventListener("keydown",function(e){ if(e.key==="Enter") doLogin(); });
@@ -591,7 +945,11 @@
     fetch(HOST+withSC("/api/logout"),{method:"POST",credentials:"same-origin"})
       .then(function(){ showLogin(); }).catch(function(){ showLogin(); }); });
 
-  api("/api/me").then(function(){ showApp(); load(); }).catch(function(){ showLogin(); });
+  api("/api/me").then(function(j){
+    showApp();
+    if(j&&j.email) $("whoami").textContent=j.email;
+    load();
+  }).catch(function(){ showLogin(); });
 })();
 </script>
 </body>
