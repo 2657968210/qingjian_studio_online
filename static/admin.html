@@ -181,7 +181,7 @@ tbody tr:hover{background:var(--surface-2)}
     <div class="mark">基础运镜 · 运镜工作台</div>
     <h1>基础运镜管理后台</h1>
     <p class="sub">运镜工作台 · 账户 / 积分 / 成片 / 分析</p>
-    <div class="field"><label>运营账号（邮箱）</label><input id="em" type="email" autocomplete="username" placeholder="ops@janicepaper.com"></div>
+    <div class="field"><label>运营账号（邮箱）</label><input id="em" type="email" autocomplete="username" placeholder="emily25411@yahoo.com"></div>
     <div class="field"><label>密码</label><input id="pw" type="password" autocomplete="current-password" placeholder="••••••••"></div>
     <button class="btn-primary" id="loginBtn">登 录</button>
     <div class="login-msg" id="loginMsg"></div>
@@ -204,8 +204,6 @@ tbody tr:hover{background:var(--surface-2)}
       <div class="grp">积分与生成</div>
       <a data-view="points"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2.5v15M6 6h6a2 2 0 010 4H8a2 2 0 000 4h6"/></svg>积分流水</a>
       <a data-view="records"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M8 8l4 2-4 2z"/></svg>生成记录</a>
-      <div class="grp">内容</div>
-      <a data-view="assets"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M2.5 13l4-4 3.5 3.5L13 9l4.5 5"/></svg>素材库<span class="tag">实时</span></a>
       <div class="grp">系统</div>
       <a data-view="campaigns-config"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2" fill="#fff"/><circle cx="13" cy="10" r="2" fill="#fff"/></svg>活动与邀请码<span class="tag">无数据</span></a>
       <a data-view="admins"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="7" r="3"/><path d="M4 17c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/></svg>管理员与权限<span class="tag">无数据</span></a>
@@ -229,7 +227,7 @@ tbody tr:hover{background:var(--surface-2)}
     <section data-view="dashboard" class="active">
       <div class="page-head"><div><h1>运营仪表盘</h1><div class="desc">基础运镜客户增长、成片活跃度与积分消耗总览</div></div><div class="sp"></div><span class="tag">接口实时</span><button class="btn" data-refresh>刷新</button></div>
       <div class="cards" id="dashCards"></div>
-      <div class="panel"><div class="ph"><h3>近 14 天趋势</h3><div class="sp"></div><div class="filters"><select id="dashRange"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select></div></div><div class="pb"><div class="chart-wrap" id="dashChart"></div><div class="legend"><span><i style="background:#33577a"></i>新增客户</span><span><i style="background:#4a5746"></i>生成数</span><span><i style="background:#9a7426"></i>消耗积分</span><span class="muted">各线按自身量级独立缩放，纵轴刻度对应新增客户</span></div></div></div>
+      <div class="panel"><div class="ph"><h3 id="dashRangeLabel">近 14 天趋势</h3><div class="sp"></div><div class="filters"><select id="dashRange"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select></div></div><div class="pb"><div class="chart-wrap" id="dashChart"></div><div class="legend"><span><i style="background:#33577a"></i>使用客户数</span><span><i style="background:#9a7426"></i>生成视频数</span><span class="muted">按日统计，柱形并排对比（共用纵轴）</span></div></div></div>
       <div class="grid2">
         <div class="panel"><div class="ph"><h3>模板使用 Top 6</h3></div><div class="pb" id="dashTopTpl"></div></div>
         <div class="panel"><div class="ph"><h3>实时动态</h3></div><div class="pb" id="dashFeed"></div></div>
@@ -253,9 +251,9 @@ tbody tr:hover{background:var(--surface-2)}
 
     <!-- ============ 客户增长（真实接口） ============ -->
     <section data-view="growth">
-      <div class="page-head"><div><h1>客户增长分析</h1><div class="desc">每日新增、活跃与留存趋势</div></div><div class="sp"></div><span class="tag">接口实时</span></div>
+      <div class="page-head"><div><h1>客户增长分析</h1><div class="desc">新增客户按首次生成视频统计 · 活跃客户按当日有生成统计</div></div><div class="sp"></div><span class="tag">接口实时</span></div>
       <div class="cards" id="growthCards"></div>
-      <div class="panel"><div class="ph"><h3>新增 vs 活跃客户（每日）</h3></div><div class="pb"><div class="chart-wrap" id="growthChart"></div><div class="legend"><span><i style="background:#4a5746"></i>新增客户</span><span><i style="background:#33577a"></i>活跃客户</span></div></div></div>
+      <div class="panel"><div class="ph"><h3>新增 vs 活跃客户（每日）</h3></div><div class="pb"><div class="chart-wrap" id="growthChart"></div><div class="legend"><span><i style="background:#4a5746"></i>新增客户（首次生成）</span><span><i style="background:#33577a"></i>活跃客户（当日有生成）</span><span class="muted">共用纵轴，柱形并排对比</span></div></div></div>
       <div class="grid2">
         <div class="panel"><div class="ph"><h3>客户分群</h3></div><div class="pb" id="segChart"></div></div>
         <div class="panel"><div class="ph"><h3>留存概览</h3></div><div class="pb" id="retention"></div></div>
@@ -267,7 +265,7 @@ tbody tr:hover{background:var(--surface-2)}
       <div class="page-head"><div><h1>模板使用分析</h1><div class="desc">调用次数、成功率、平均耗时与使用趋势</div></div><div class="sp"></div><span class="tag">接口实时</span></div>
       <div class="cards" id="tplCards"></div>
       <div class="panel"><div class="ph"><h3>模板排行</h3><div class="sp"></div><div class="filters"><select id="tplSort"><option value="count">按使用次数</option><option value="success">按成功率</option><option value="time">按平均耗时</option></select></div></div><div class="pb tight"><table><thead><tr><th>模板</th><th>Pipeline</th><th>使用次数</th><th>占比</th><th>成功率</th><th>平均耗时</th><th>状态</th></tr></thead><tbody id="tplRows"></tbody></table></div></div>
-      <div class="panel"><div class="ph"><h3>模板使用趋势（近 14 天）</h3></div><div class="pb"><div class="chart-wrap" id="tplChart"></div></div></div>
+      <div class="panel"><div class="ph"><h3>模板使用趋势（近 14 天）</h3></div><div class="pb"><div class="chart-wrap" id="tplChart"></div><div class="legend" id="tplLegend"></div></div></div>
     </section>
 
     <!-- ============ 客户列表（真实接口） ============ -->
@@ -289,21 +287,16 @@ tbody tr:hover{background:var(--surface-2)}
 
     <!-- ============ 积分流水（真实接口） ============ -->
     <section data-view="points">
-      <div class="page-head"><div><h1>积分流水</h1><div class="desc">充值、消耗与预占的完整账本记录</div></div><div class="sp"></div><button class="btn" data-refresh>刷新</button></div>
+      <div class="page-head"><div><h1>积分流水</h1><div class="desc">点击明细中的客户邮箱查看该客户汇总 · 充值、消耗与预占的完整账本记录</div></div><div class="sp"></div><button class="btn" data-refresh>刷新</button></div>
+      <div class="panel" id="ptSummaryPanel" style="display:none"><div class="ph"><h3>客户汇总 · <span id="ptSumTitle"></span></h3><div class="sp"></div><button class="btn-mini" id="ptSumClose" type="button">收起</button></div><div class="pb tight"><table><thead><tr><th>客户</th><th>流水笔数</th><th>充值合计</th><th>消耗合计</th><th>当前预占</th><th>最近流水</th></tr></thead><tbody id="ptSummaryRows"></tbody></table></div></div>
       <div class="panel"><div class="ph"><div class="filters"><input type="text" id="ptFilter" placeholder="按邮箱或客户 ID 筛选，回车"></div><div class="sp"></div><span class="muted" id="ptCount"></span></div><div class="pb tight"><table><thead><tr><th>时间</th><th>客户</th><th>类型</th><th>变动</th><th>说明</th><th>流水号</th></tr></thead><tbody id="ptRows"><tr><td colspan="6" class="empty">加载中…</td></tr></tbody></table></div></div>
     </section>
 
     <!-- ============ 生成记录（真实接口） ============ -->
     <section data-view="records">
-      <div class="page-head"><div><h1>生成记录</h1><div class="desc">成片、模板与消耗点数 · 支持预览与下载</div></div><div class="sp"></div><button class="btn" data-refresh>刷新</button></div>
+      <div class="page-head"><div><h1>生成记录</h1><div class="desc">点击明细中的客户邮箱查看该客户汇总 · 成片、模板与消耗点数 · 支持预览与下载</div></div><div class="sp"></div><button class="btn" data-refresh>刷新</button></div>
+      <div class="panel" id="recSummaryPanel" style="display:none"><div class="ph"><h3>客户汇总 · <span id="recSumTitle"></span></h3><div class="sp"></div><button class="btn-mini" id="recSumClose" type="button">收起</button></div><div class="pb tight"><table><thead><tr><th>客户</th><th>生成次数</th><th>消耗点数</th><th>使用模板数</th><th>最近生成</th></tr></thead><tbody id="recSummaryRows"></tbody></table></div></div>
       <div class="panel"><div class="ph"><div class="filters"><input type="text" id="recFilter" placeholder="按邮箱或客户 ID 筛选，回车"></div><div class="sp"></div><span class="muted" id="recCount"></span></div><div class="pb tight"><table><thead><tr><th>生成时间</th><th>客户</th><th>模板</th><th>点数</th><th>成片</th></tr></thead><tbody id="recRows"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody></table></div></div>
-    </section>
-
-    <!-- ============ 素材库（真实接口） ============ -->
-    <section data-view="assets">
-      <div class="page-head"><div><h1>素材库</h1><div class="desc">模板封面、海报与分类（来自 /api/templates）</div></div><div class="sp"></div><span class="tag">接口实时</span></div>
-      <div class="cards" id="assetCards"></div>
-      <div class="panel"><div class="ph"><h3>素材清单</h3></div><div class="pb"><div class="grid-cards" id="assetGrid"></div></div></div>
     </section>
 
     <!-- ============ 活动与邀请码（暂无数据） ============ -->
@@ -444,6 +437,37 @@ tbody tr:hover{background:var(--surface-2)}
     svg+='</svg>';
     return svg;
   }
+  function groupedBarChart(series,labels,opts){
+    opts=opts||{};
+    var W=opts.w||900,H=opts.h||260,pl=42,pr=14,pt=18,pb=32;
+    var iw=W-pl-pr,ih=H-pt-pb;
+    var max=0; series.forEach(function(s){ s.data.forEach(function(v){ if(v>max)max=v; }); });
+    max=Math.max(1,Math.ceil(max));
+    var n=labels.length, groupW=n?iw/n:iw;
+    var m=series.length||1, pad=Math.min(7,groupW*0.14), bw=(groupW-pad*2)/m;
+    var svg='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="分组柱状图">';
+    for(var g=0;g<=4;g++){
+      var y=pt+ih*g/4;
+      svg+='<line x1="'+pl+'" y1="'+y+'" x2="'+(W-pr)+'" y2="'+y+'" stroke="#e7e0d4" stroke-width="0.7"/>';
+      svg+='<text x="'+(pl-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="10.5" fill="#9a938a">'+Math.round(max*(4-g)/4)+'</text>';
+    }
+    var labEvery=Math.max(1,Math.ceil(n/8));
+    labels.forEach(function(l,i){
+      var cx=pl+groupW*(i+0.5);
+      if(i%labEvery===0||i===n-1)
+        svg+='<text x="'+cx+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="#9a938a">'+esc(l)+'</text>';
+      series.forEach(function(sr,j){
+        var v=sr.data[i]||0, h=(v/max)*ih;
+        if(h>0){
+          var bx=pl+groupW*i+pad+j*bw, bwid=Math.max(1,bw-1.5);
+          svg+='<rect x="'+bx+'" y="'+(pt+ih-h)+'" width="'+bwid+'" height="'+h+'" rx="2" fill="'+sr.color+'"/>';
+          if(bwid>=9) svg+='<text x="'+(bx+bwid/2)+'" y="'+(pt+ih-h-4)+'" text-anchor="middle" font-size="10" font-weight="600" fill="#4a4338">'+v+'</text>';
+        }
+      });
+    });
+    svg+='</svg>';
+    return svg;
+  }
   function barChart(items,opts){
     opts=opts||{};
     var W=opts.w||900,rowH=34,H=items.length*rowH+16,pl=150,pr=60;
@@ -501,6 +525,16 @@ tbody tr:hover{background:var(--surface-2)}
       out.push({k:dayKey(x),l:(x.getMonth()+1)+"/"+x.getDate()}); } return out; }
   function dayCounts(items, getter){ var m={};
     items.forEach(function(x){ var d=tsDay(getter(x)); if(d) m[dayKey(d)]=(m[dayKey(d)]||0)+1; }); return m; }
+  function firstUseMap(records){
+    var m={};
+    records.forEach(function(r){
+      var id=r.customer_id||r.email||""; if(!id) return;
+      var d=tsDay(r.created_ts!==undefined?r.created_ts:r.created_at); if(!d) return;
+      var k=dayKey(d);
+      if(!m[id] || k<m[id]) m[id]=k;
+    });
+    return m;
+  }
   function noData(el,msg){
     var node=$(el); if(!node) return;
     var inner='<div style="font-size:15px;font-weight:600;margin-bottom:8px">暂无数据</div>'+
@@ -518,26 +552,31 @@ tbody tr:hover{background:var(--surface-2)}
   function renderDashboard(){
     return loadReal().then(function(D){
       var tkey=dayKey(todayD());
-      var newToday=D.accounts.filter(function(a){var d=tsDay(a.first_seen);return d&&dayKey(d)===tkey;}).length;
+      var firstUse=firstUseMap(D.records);
+      var newToday=0; Object.keys(firstUse).forEach(function(k){ if(firstUse[k]===tkey) newToday++; });
       var actToday=D.accounts.filter(function(a){var d=tsDay(a.last_active_ts!==undefined?a.last_active_ts:a.last_active);return d&&dayKey(d)===tkey;}).length;
       var usedToday=D.points.filter(function(p){var d=tsDay(p.ts!==undefined?p.ts:p.created_at);
         return p.kind==="usage"&&d&&dayKey(d)===tkey;}).reduce(function(s,p){return s+Math.abs(Number(p.delta||0));},0);
       $("dashCards").innerHTML=
-        card("今日新增客户",newToday,"按账户首访时间","blue")+
+        card("今日新增客户",newToday,"首次生成视频的客户","blue")+
         card("今日活跃客户",actToday,"按账户最近活动","")+
         card("今日生成数",D.ov.generations_today||0,"账本接口口径","green")+
         card("今日消耗积分",num(usedToday),"按积分流水汇总","gold")+
         card("累计生成",num(D.ov.generations_total||0),"账本接口口径","");
-      var ds=lastDays(14);
-      var newM=dayCounts(D.accounts,function(a){return a.first_seen;});
-      var genM=dayCounts(D.records,function(r){return r.created_ts!==undefined?r.created_ts:r.created_at;});
-      var useM={}; D.points.forEach(function(p){ if(p.kind!=="usage") return;
-        var d=tsDay(p.ts!==undefined?p.ts:p.created_at); if(!d) return;
-        var k=dayKey(d); useM[k]=(useM[k]||0)+Math.abs(Number(p.delta||0)); });
-      $("dashChart").innerHTML=lineChart([
-        {name:"新增客户",color:"#33577a",data:ds.map(function(x){return newM[x.k]||0;})},
-        {name:"生成数",color:"#4a5746",data:ds.map(function(x){return genM[x.k]||0;})},
-        {name:"消耗积分",color:"#9a7426",data:ds.map(function(x){return useM[x.k]||0;})}
+      var rangeN=Number($("dashRange").value)||14;
+      var ds=lastDays(rangeN);
+      var genM={}, custByDay={};
+      D.records.forEach(function(r){
+        var d=tsDay(r.created_ts!==undefined?r.created_ts:r.created_at); if(!d) return;
+        var k=dayKey(d); genM[k]=(genM[k]||0)+1;
+        if(!custByDay[k]) custByDay[k]={};
+        custByDay[k][r.customer_id||r.email||""]=1;
+      });
+      var useCustM={}; Object.keys(custByDay).forEach(function(k){ useCustM[k]=Object.keys(custByDay[k]).length; });
+      $("dashRangeLabel").textContent="近 "+rangeN+" 天趋势";
+      $("dashChart").innerHTML=groupedBarChart([
+        {name:"使用客户数",color:"#33577a",data:ds.map(function(x){return useCustM[x.k]||0;})},
+        {name:"生成视频数",color:"#9a7426",data:ds.map(function(x){return genM[x.k]||0;})}
       ],ds.map(function(x){return x.l;}));
       var tc={}; D.records.forEach(function(r){ var n=r.template_label||r.template||"未标注"; tc[n]=(tc[n]||0)+1; });
       var top=Object.keys(tc).map(function(k){return {n:k,v:tc[k]};}).sort(function(a,b){return b.v-a.v;}).slice(0,6);
@@ -556,36 +595,46 @@ tbody tr:hover{background:var(--surface-2)}
     return loadReal().then(function(D){
       var now=todayD(), tkey=dayKey(now);
       var A=D.accounts;
-      var newToday=A.filter(function(a){var d=tsDay(a.first_seen);return d&&dayKey(d)===tkey;}).length;
-      function within(days){ var cut=now.getTime()-days*86400000;
-        return A.filter(function(a){var d=tsDay(a.last_active_ts!==undefined?a.last_active_ts:a.last_active);
-          return d&&d.getTime()>=cut;}).length; }
+      var firstUse=firstUseMap(D.records);
+      var newToday=0; Object.keys(firstUse).forEach(function(k){ if(firstUse[k]===tkey) newToday++; });
+      var activeCust={}; D.records.forEach(function(r){
+        var d=tsDay(r.created_ts!==undefined?r.created_ts:r.created_at);
+        if(d) activeCust[r.customer_id||r.email||""]=d.getTime(); });
+      function within(days){ var cut=now.getTime()-days*86400000, n=0;
+        Object.keys(activeCust).forEach(function(k){ if(activeCust[k]>=cut) n++; }); return n; }
       var gen0=A.filter(function(a){return Number(a.generations||0)===0;}).length;
       $("growthCards").innerHTML=
         card("累计客户",D.ov.accounts||A.length,"账本接口口径","blue")+
-        card("今日新增",newToday,"按账户首访时间","")+
-        card("7 日活跃",within(7),"按最近活动时间","green")+
-        card("30 日活跃",within(30),"按最近活动时间","gold")+
+        card("今日新增",newToday,"首次生成视频的客户","")+
+        card("7 日活跃",within(7),"近 7 天有生成客户","green")+
+        card("30 日活跃",within(30),"近 30 天有生成客户","gold")+
         card("零生成客户",gen0,"从未完成生成","warn");
       var ds=lastDays(14);
-      var newM=dayCounts(A,function(a){return a.first_seen;});
-      var actM=dayCounts(D.records,function(r){return r.created_ts!==undefined?r.created_ts:r.created_at;});
-      $("growthChart").innerHTML=lineChart([
+      var newM={}; Object.keys(firstUse).forEach(function(k){ var d=firstUse[k]; newM[d]=(newM[d]||0)+1; });
+      var actByDay={}, actM={};
+      D.records.forEach(function(r){
+        var d=tsDay(r.created_ts!==undefined?r.created_ts:r.created_at); if(!d) return;
+        var k=dayKey(d), id=r.customer_id||r.email||("");
+        if(!actByDay[k]) actByDay[k]={};
+        actByDay[k][id]=1;
+      });
+      Object.keys(actByDay).forEach(function(k){ actM[k]=Object.keys(actByDay[k]).length; });
+      $("growthChart").innerHTML=groupedBarChart([
         {name:"新增客户",color:"#4a5746",data:ds.map(function(x){return newM[x.k]||0;})},
-        {name:"成片活跃",color:"#33577a",data:ds.map(function(x){return actM[x.k]||0;})}
+        {name:"活跃客户",color:"#33577a",data:ds.map(function(x){return actM[x.k]||0;})}
       ],ds.map(function(x){return x.l;}));
-      var fresh=0,active=0,mature=0;
+      var fresh=0,active=0,mature=0,zeroSeg=0;
       A.forEach(function(a){ var fs=tsDay(a.first_seen), la=tsDay(a.last_active_ts!==undefined?a.last_active_ts:a.last_active);
         var g=Number(a.generations||0);
         if(fs && now.getTime()-fs.getTime()<=7*86400000) fresh++;
-        else if(g===0) gen0++;
+        else if(g===0) zeroSeg++;
         else if(la && now.getTime()-la.getTime()<=30*86400000) active++;
         else mature++; });
       $("segChart").innerHTML=barChart([
         {n:"新客（≤7 天）",v:fresh,c:"#33577a"},
         {n:"活跃（有生成·30天内）",v:active,c:"#4a5746"},
         {n:"成熟（>30 天未活跃）",v:mature,c:"#2f7a4f"},
-        {n:"零生成客户",v:gen0,c:"#9a7426"}
+        {n:"零生成客户",v:zeroSeg,c:"#9a7426"}
       ]);
       $("retention").innerHTML=
         '<div class="mini-row"><span class="nm">次日留存</span><span class="num">—</span></div>'+
@@ -618,11 +667,15 @@ tbody tr:hover{background:var(--surface-2)}
       var ds=lastDays(14);
       var hot=Object.keys(tc).sort(function(a,b){return tc[b]-tc[a];}).slice(0,3);
       var colors=["#33577a","#4a5746","#9a7426"];
-      $("tplChart").innerHTML=lineChart(hot.map(function(n,i){
+      var hotSeries=hot.map(function(n,i){
         var m=dayCounts(D.records.filter(function(r){return (r.template_label||r.template)===(n==="Moodboard"?"/api/moodboard-showcase":n);}),
           function(r){return r.created_ts!==undefined?r.created_ts:r.created_at;});
         return {name:n,color:colors[i],data:ds.map(function(x){return m[x.k]||0;})};
-      }),ds.map(function(x){return x.l;}));
+      });
+      $("tplChart").innerHTML=groupedBarChart(hotSeries,ds.map(function(x){return x.l;}));
+      $("tplLegend").innerHTML=hotSeries.map(function(sr){
+        return '<span><i style="background:'+sr.color+'"></i>'+esc(sr.name)+'</span>';
+      }).join('')+'<span class="muted">共用纵轴，柱形并排对比</span>';
     });
   }
   function drawTplRows(){
@@ -638,22 +691,6 @@ tbody tr:hover{background:var(--surface-2)}
         '<td><span class="muted">—</span></td><td><span class="muted">—</span></td>'+
         '<td><span class="pill grant">在售</span></td></tr>'; }).join(""):
         '<tr><td colspan="7" class="empty">暂无模板数据</td></tr>';
-  }
-  function renderAssets(){
-    return loadReal().then(function(D){
-      var T=D.templates, withCover=T.filter(function(t){return !!t.cover;}).length;
-      var cats={}; T.forEach(function(t){cats[t.category]=(cats[t.category]||0)+1;});
-      $("assetCards").innerHTML=
-        card("模板总数",T.length,"来自 /api/templates","")+
-        card("预览视频",num(withCover),"有 cover 字段","blue")+
-        card("模板分类",Object.keys(cats).length,"来自 /api/templates","green")+
-        card("海报预览",T.filter(function(t){return !!t.poster;}).length,"有 poster 字段","gold");
-      $("assetGrid").innerHTML=T.length?T.map(function(t){
-        var img=t.poster?('<img src="'+esc(t.poster)+'" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">'):"";
-        return '<div class="asset"><div class="thumb">'+img+'</div>'+
-          '<div class="meta"><b>'+esc(t.name)+'</b><span>'+esc(t.category)+' · '+esc(t.pipeline)+'</span></div></div>'; }).join(""):
-          '<div class="note">暂无模板素材数据。</div>';
-    });
   }
   function renderCampaignConfig(){
     noData("actRows","活动与邀请码数据需后端提供 /api/admin/campaigns 接口。");
@@ -814,10 +851,44 @@ tbody tr:hover{background:var(--surface-2)}
       bindGrantRows(); syncGrantBar();
     });
   }
+  var ALL_POINTS=[], ALL_RECORDS=[];
+  function showPointSummary(cid){
+    var rows=ALL_POINTS.filter(function(x){ return String(x.customer_id||"")===String(cid); });
+    if(!rows.length){ $("ptSummaryPanel").style.display="none"; return; }
+    var r={n:rows.length,topup:0,used:0,hold:0,last:0,email:rows[0].email||cid,id:cid};
+    rows.forEach(function(x){ var d=Number(x.delta||0), t=Number(x.ts!==undefined?x.ts:x.created_at||0);
+      if(x.kind==="topup") r.topup+=d; else if(x.kind==="hold") r.hold+=d; else r.used+=Math.abs(d);
+      if(t>r.last) r.last=t; });
+    $("ptSumTitle").textContent=r.email||cid;
+    $("ptSummaryRows").innerHTML='<tr><td>'+esc(r.email||r.id)+'<br><span class="mono">'+esc(r.id)+'</span></td>'+
+      '<td class="mono">'+r.n+'</td><td class="mono" style="color:var(--ok)">+'+num(r.topup)+'</td>'+
+      '<td class="mono" style="color:var(--warn)">-'+num(r.used)+'</td><td class="mono">'+num(r.hold)+'</td>'+
+      '<td class="mono">'+fmtTs(r.last)+'</td></tr>';
+    $("ptSummaryPanel").style.display="";
+    $("recSummaryPanel").style.display="none";
+    $("ptSummaryPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }
+  function showRecordSummary(cid){
+    var rows=ALL_RECORDS.filter(function(x){ return String(x.customer_id||"")===String(cid); });
+    if(!rows.length){ $("recSummaryPanel").style.display="none"; return; }
+    var r={n:rows.length,pts:0,tpls:{},last:0,email:rows[0].email||cid,id:cid};
+    rows.forEach(function(it){ r.pts+=Math.abs(Number(it.points||0));
+      r.tpls[it.template_label||it.template||"—"]=1;
+      var t=Number(it.created_ts!==undefined?it.created_ts:it.created_at||0); if(t>r.last) r.last=t; });
+    $("recSumTitle").textContent=r.email||cid;
+    $("recSummaryRows").innerHTML='<tr><td>'+esc(r.email||r.id)+'<br><span class="mono">'+esc(r.id)+'</span></td>'+
+      '<td class="mono">'+r.n+'</td><td class="mono" style="color:var(--warn)">-'+num(r.pts)+'</td>'+
+      '<td class="mono">'+Object.keys(r.tpls).length+'</td><td class="mono">'+fmtTs(r.last)+'</td></tr>';
+    $("recSummaryPanel").style.display="";
+    $("ptSummaryPanel").style.display="none";
+    $("recSummaryPanel").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }
   function loadPoints(){
     var f=$("ptFilter").value.trim().toLowerCase();
     return api("/api/admin/points").then(function(j){
       var all=j.points||[];
+      ALL_POINTS=all;
+      $("ptSummaryPanel").style.display="none";
       var list=f?all.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
         String(x.customer_id||"").toLowerCase().indexOf(f)>=0; }):all;
       $("ptCount").textContent=f?(list.length+" / "+all.length+" 条流水"):(all.length+" 条流水");
@@ -829,7 +900,7 @@ tbody tr:hover{background:var(--surface-2)}
         var note=k==="topup"?((x.note?esc(String(x.note).slice(0,70)):("订单 "+esc(x.ref)))+
             (x.plan==="gift"?" · 赠送":(x.plan?" · "+esc(x.plan):""))):
           k==="hold"?("生成中 · "+esc(x.status||"")):("账期 "+esc(x.period||""));
-        return '<tr><td class="mono">'+fmtTs(x.ts,x.created_at)+'</td><td>'+esc(x.email||x.customer_id)+
+        return '<tr><td class="mono">'+fmtTs(x.ts,x.created_at)+'</td><td><a href="javascript:void(0)" data-sum-cust="'+esc(x.customer_id||"")+'" style="color:var(--accent);text-decoration:underline;cursor:pointer" title="点击查看该客户汇总">'+esc(x.email||x.customer_id)+'</a>'+
           '<br><span class="mono">'+esc(x.customer_id)+'</span></td><td>'+pill+'</td><td class="mono">'+delta+'</td>'+
           '<td>'+note+'</td><td class="mono" title="'+esc(x.ref)+'">'+esc(String(x.ref||"").slice(0,12))+'…</td></tr>';
       }).join("");
@@ -839,6 +910,8 @@ tbody tr:hover{background:var(--surface-2)}
     var f=$("recFilter").value.trim().toLowerCase();
     return api("/api/records").then(function(j){
       var all=j.records||[];
+      ALL_RECORDS=all;
+      $("recSummaryPanel").style.display="none";
       var list=f?all.filter(function(x){ return (x.email||"").toLowerCase().indexOf(f)>=0 ||
         String(x.customer_id||"").toLowerCase().indexOf(f)>=0; }):all;
       $("recCount").textContent=f?(list.length+" / "+all.length+" 条记录"):(all.length+" 条记录");
@@ -851,7 +924,7 @@ tbody tr:hover{background:var(--surface-2)}
               '<a class="btn-mini" style="text-decoration:none" href="'+esc(dl)+'" download="'+esc(fname)+'">下载</a>';
         } else vid='<span class="muted">'+esc(it.video||"未关联")+'</span>';
         return '<tr><td class="mono">'+fmtTs(it.created_ts,it.created_at)+'</td>'+
-          '<td>'+esc(it.email||it.customer_id)+'<br><span class="mono">'+esc(it.customer_id)+'</span></td>'+
+          '<td><a href="javascript:void(0)" data-sum-cust="'+esc(it.customer_id||"")+'" style="color:var(--accent);text-decoration:underline;cursor:pointer" title="点击查看该客户汇总">'+esc(it.email||it.customer_id)+'</a><br><span class="mono">'+esc(it.customer_id)+'</span></td>'+
           '<td>'+esc(it.template_label||it.template)+'</td><td><span class="pill out">-'+esc(it.points)+'</span></td><td>'+vid+'</td></tr>';
       }).join("");
     });
@@ -887,21 +960,17 @@ tbody tr:hover{background:var(--surface-2)}
           card("总额度",acc.cap||0,"账本口径","")+card("已用积分",acc.used||0,"累计","gold")+
           card("可用积分",acc.available||0,"当前","green")+card("生成数",acc.generations||recs.length||0,"累计","blue")+
           card("最常用模板",top,String(tpls[top]||0)+" 次","purple")+'</div>';
-        html+='<div class="grid2"><div class="panel"><div class="ph"><h3>使用时间线</h3><span class="tag">接口实时</span></div><div class="pb"><div class="timeline">';
-        var tl=recs.slice(0,8).map(function(r){
-          return '<div class="tl-item"><div class="t">'+fmtTs(r.created_ts,r.created_at)+'</div>'+
-            '<div class="x">生成 <b>'+esc(r.template_label||r.template)+'</b> · 消耗 '+esc(r.points)+' 点</div></div>';
-        });
-        pts.slice(0,5).forEach(function(p){
-          tl.push('<div class="tl-item"><div class="t">'+fmtTs(p.ts,p.created_at)+'</div><div class="x">积分流水 <b>'+
-            esc(p.kind)+'</b> · '+esc(p.delta)+' 点</div></div>');
-        });
-        html+=tl.length?tl.join(""):'<div class="note">暂无时间线数据</div>';
-        html+='</div></div></div><div class="panel"><div class="ph"><h3>生成记录</h3></div><div class="pb tight"><table><thead><tr><th>时间</th><th>模板</th><th>点数</th></tr></thead><tbody>';
-        html+=recs.length?recs.slice(0,10).map(function(r){
-          return '<tr><td class="mono">'+fmtTs(r.created_ts,r.created_at)+'</td><td>'+esc(r.template_label||r.template)+
-            '</td><td class="mono">-'+esc(r.points)+'</td></tr>'; }).join(""):'<tr><td colspan="3" class="empty">暂无记录</td></tr>';
-        html+='</tbody></table></div></div></div></div>';
+        html+='<div class="panel"><div class="ph"><h3>使用时间线（生成 + 积分，按时间倒序）</h3><span class="tag">接口实时</span></div><div class="pb"><div class="timeline">';
+        var tl=[];
+        recs.forEach(function(r){ var t=Number(r.created_ts!==undefined?r.created_ts:r.created_at||0);
+          tl.push({t:t,s:'<div class="tl-item"><div class="t">'+fmtTs(r.created_ts,r.created_at)+'</div>'+
+            '<div class="x">生成 <b>'+esc(r.template_label||r.template)+'</b> · 消耗 '+esc(r.points)+' 点</div></div>'}); });
+        pts.forEach(function(p){ var t=Number(p.ts!==undefined?p.ts:p.created_at||0);
+          tl.push({t:t,s:'<div class="tl-item"><div class="t">'+fmtTs(p.ts,p.created_at)+'</div><div class="x">积分流水 <b>'+
+            esc(p.kind)+'</b> · '+esc(p.delta)+' 点</div></div>'}); });
+        tl.sort(function(a,b){return b.t-a.t;});
+        html+=tl.length?tl.slice(0,12).map(function(x){return x.s;}).join(""):'<div class="note">暂无时间线数据</div>';
+        html+='</div><div class="note" style="margin-top:12px">此处仅展示最近 12 条；完整明细请到「积分流水」与「生成记录」查看。</div></div></div>';
         $("c360Body").innerHTML=html;
         $("c360Hint").textContent="共 "+recs.length+" 条生成 / "+pts.length+" 条流水";
       })
@@ -915,7 +984,7 @@ tbody tr:hover{background:var(--surface-2)}
     clearErr();
     var real={overview:loadOverview,accounts:loadAccounts,points:loadPoints,records:loadRecords}[view];
     if(real){ real().catch(function(e){ showErr("加载失败："+e.message); }); return; }
-    var live={dashboard:renderDashboard,growth:renderGrowth,templates:renderTemplates,assets:renderAssets}[view];
+    var live={dashboard:renderDashboard,growth:renderGrowth,templates:renderTemplates}[view];
     if(live){ live().catch(function(e){ showErr("加载失败："+e.message); }); return; }
     drawDemo(view);
   }
@@ -962,6 +1031,16 @@ tbody tr:hover{background:var(--surface-2)}
   $("vmClose").addEventListener("click",closeVmodal);
   $("vmodal").addEventListener("click",function(e){ if(e.target===$("vmodal")) closeVmodal(); });
   $("mdPoints").addEventListener("keydown",function(e){ if(e.key==="Enter") submitGrant(); });
+  $("ptSumClose").addEventListener("click",function(){ $("ptSummaryPanel").style.display="none"; });
+  $("recSumClose").addEventListener("click",function(){ $("recSummaryPanel").style.display="none"; });
+  document.addEventListener("click",function(e){
+    var a=e.target.closest?e.target.closest("[data-sum-cust]"):null;
+    if(!a) return;
+    var cid=a.getAttribute("data-sum-cust"), vw=document.querySelector("section.active");
+    vw=vw?vw.getAttribute("data-view"):"";
+    if(vw==="points") showPointSummary(cid);
+    else if(vw==="records") showRecordSummary(cid);
+  });
   $("ptFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
   $("recFilter").addEventListener("keydown",function(e){ if(e.key==="Enter") load(); });
   $("c360Search").addEventListener("click",function(){ openC360($("c360Input").value.trim()); });
