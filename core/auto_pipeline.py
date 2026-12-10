@@ -90,6 +90,30 @@ def _pick_font():
 
 SERIF = _pick_font()
 _FONT_CACHE = {}
+
+
+def font_status():
+    """诊断用：报告当前进程实际解析到的衬线字体（排查 Linux 上字体没生效）。
+
+    返回 serif 路径、文件是否真的存在、家族名、64px 下 "Burgundy" 的墨高。
+    墨高 ≈ 45（Gelasio/Georgia）说明用的是真字体；个位数说明掉回点阵了。
+    """
+    st = {"serif": SERIF or "", "exists": bool(SERIF and os.path.isfile(SERIF))}
+    try:
+        import PIL
+        st["pillow"] = getattr(PIL, "__version__", "")
+    except Exception:
+        pass
+    try:
+        f = font(64)
+        if hasattr(f, "getname"):
+            st["family"] = " ".join([x for x in f.getname() if x])
+        bb = f.getbbox("Burgundy")
+        st["ink64"] = (bb[3] - bb[1]) if bb else 0
+    except Exception as e:
+        st["error"] = "%s: %s" % (type(e).__name__, e)
+    st["candidates"] = [p for p in _FONT_CANDIDATES if p]
+    return st
 WHITE = (255, 255, 255)
 INTRO_STEP, INTRO_DUR, INTRO_HOLD = 0.40, 0.28, 1.00
 SINGLE_DUR = 1.70

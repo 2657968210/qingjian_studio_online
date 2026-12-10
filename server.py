@@ -2399,7 +2399,15 @@ class Handler(SimpleHTTPRequestHandler):
             if p == "/api/templates":
                 try:
                     with open(os.path.join(STATIC, "templates.json"), encoding="utf-8") as _tf:
-                        return self.send_json(json.load(_tf))
+                        _tpl = json.load(_tf)
+                    # 诊断字段：当前进程解析到的衬线字体（浏览器直接打开本接口即可看）。
+                    # serif 为空 / ink64 只有个位数 ⇒ 字体没生效，色卡文字会缩成一小撮。
+                    try:
+                        from core import auto_pipeline as _ap
+                        _tpl["font"] = _ap.font_status()
+                    except Exception as _fe:
+                        _tpl["font"] = {"error": "%s: %s" % (type(_fe).__name__, _fe)}
+                    return self.send_json(_tpl)
                 except FileNotFoundError:
                     return self.send_json({"categories": [], "templates": []})
                 except Exception as _e:
