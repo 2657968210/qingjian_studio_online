@@ -14,6 +14,8 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 from core import imgproc, cammove, compose, videoapi, imgapi, elemapi, prompts, showcase, smart, autofix, safedel, craftdetect
 from core import metering as _metering
+from core import palette_auto
+_PALETTE_RENDER_LOCK = threading.Lock()
 
 DATA = os.path.join(BASE, "data")
 STATIC = os.path.join(BASE, "static")
@@ -310,6 +312,9 @@ RENDER_PATHS = {
     # 2026-12-01 补：studio 新模版此前不在名单 → 不扣分、不写生成历史（emily 反馈）
     "/api/before-after", "/api/carousel", "/api/fast-cut", "/api/zoom-punch",
     "/api/mix-cut", "/api/moodboard-showcase",
+    # 2026-12-10 palette_auto 移植：与其他出片模版一样按 20 点/段扣减。
+    # 不加入此集合 → 不预占、不扣点、不写生成历史（积分规则不一致的根因）。
+    "/api/palette/render",
 }
 
 
@@ -1796,6 +1801,11 @@ class Handler(SimpleHTTPRequestHandler):
         # 公开资源恒放行（无论是否登录），避免把静态文件也拦截成登录页
         PUBLIC = {"/", "/index.html", "/login.html", "/account.html", "/favicon.ico", "/robots.txt",
                   "/api/enter", "/api/quota/topup"}
+        # 2026-12-26 集成任务深链页 /projects/<jobId>：与首页同样公开渲染，
+        # 页面内由 authcheck.js 做登录引导；真正的项目/素材数据仍走
+        # /api/integration/editor-context（要账号会话）。
+        if p.startswith("/projects/") and len(p.split("/")) == 3:
+            PUBLIC = PUBLIC | {p}
         # 2026-11-26 预览模式：这些只读接口未登录也放行，供首页预览模板/格式/样片。
         # 只含公开静态数据，无客户信息、无副作用；任何渲染/上传/生成接口仍受门禁保护。
         PREVIEW_READONLY = {"/api/templates"}
@@ -1807,6 +1817,12 @@ class Handler(SimpleHTTPRequestHandler):
         if p in ("/api/login", "/api/login/direct", "/api/logout", "/api/me",
                  "/api/ops/login", "/api/auth/diag", "/api/auth/pubconfig",
                  "/api/auth/relay"):
+            self._establish_identity()
+            return True
+        # 集成接口（2026-12-09）：给「素材管理工作台 → 视频工具」用。
+        # 独立 Bearer 令牌鉴权，与账号会话互不影响；不放行到 PUBLIC，
+        # 由集成模块自己校验令牌后才放行。
+        if p.startswith("/api/integration/"):
             self._establish_identity()
             return True
         # 受保护接口：必须账号会话或 admin
@@ -1864,14 +1880,50 @@ class Handler(SimpleHTTPRequestHandler):
             return INITIAL_POINTS
 
     def _owner_ok(self, pid):
-        """浏览器客户端只能访问自己 sid 下的项目；admin 放行。"""
+        """浏览器客户端只能访问自己 sid 下的项目；admin 放行。
+
+        2026-12-09 集成任务例外：由「素材管理工作台 → 视频工具」集成接口创建的
+        项目（project.json 带 integration 段），素材本就来自全员共享盘，
+        因此对任何已登录用户放行；未登录在 guard() 就已被 401 拦掉。
+        如需收紧，把 config.json 的 integration.owner_cid 设成指定账号 id，
+        则只有该账号能打开集成任务的项目与素材。"""
         if self._is_admin():
             return True
         try:
             proj = load_project(pid)
         except Exception:
             return False
+        if proj.get("integration"):
+            owner_cid = str(((CONFIG.get("integration") or {}).get("owner_cid")) or "").strip()
+            if not owner_cid:
+                return bool(self._cid)
+            return str(proj.get("owner_cid") or "") == owner_cid
         return (proj.get("owner_sid") or None) == (self._sid or None)
+
+    def _integration_media_ok(self, seg, rel):
+        """集成任务的媒体访问：持有效集成令牌，或已登录账号，或 admin。
+
+        与 _owner_ok 的区别：这里额外接受「集成令牌」通道。
+        场景：素材库服务端先用令牌建好任务并把素材复制进项目，
+        随后客服/运营用自己的浏览器打开 /projects/<jobId> 时，
+        浏览器要能取到 /media/<jobId>/uploads/xxx.jpg 的缩略图 ——
+        若该浏览器尚未登录工作台账号，没有令牌就取不到图。
+        因此：带 X-Studio-Key/令牌 → 放行；已登录账号 → 放行。"""
+        if self._is_admin():
+            return True
+        try:
+            from core import integration as _ig
+        except Exception:
+            return False
+        hdr = self.headers.get("Authorization") or ""
+        xk = self.headers.get("X-Studio-Key")
+        raw = hdr if hdr else ("Bearer " + xk if xk else "")
+        ok, _ = _ig.check_token(raw)
+        if ok:
+            return True
+        if self._cid:
+            return self._owner_ok(seg)
+        return False
 
     def _owns_path(self, path):
         """浏览器客户端只能操作自己 sid 项目目录下的文件；admin 放行。"""
@@ -2024,6 +2076,130 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("The request body is empty or exceeds %dMB" % max_mb)
         return self.rfile.read(n)
 
+    # ================= 集成接口（2026-12-09） =================
+    # 独立于账号体系的一套轻量 REST 接口，供「素材管理工作台」调用。
+    # 设计原则：全部收在 /api/integration/ 前缀下，不碰现有页面流程。
+    #
+    # 鉴权分三种（按路径区分，互不混用）：
+    #   1) health            —— 免令牌（只回服务名/版本，不含敏感信息），供探活
+    #   2) 创建/查询/上传     —— 必须 Bearer 集成令牌（服务端比对，不下发前端）
+    #   3) editor-context    —— 必须账号会话（浏览器打开编辑页用）
+    def _handle_integration(self, p, q, method):
+        from core import integration as _ig
+        try:
+            host = self.headers.get("Host") or ""
+            # ---- 健康检查（免令牌） ----
+            if p == "/api/integration/health" and method == "GET":
+                snap = _ig.health_snapshot()
+                snap["baseUrl"] = _ig.build_editor_url("", host).rsplit("/projects/", 1)[0]
+                return self.send_json(snap)
+
+            # ---- 浏览器侧：集成任务的编辑上下文 ----
+            # 允许三种身份：已登录账号 / admin / 持集成令牌。
+            # 令牌通道让「素材库建好任务 → 员工浏览器直接打开编辑器」这条链路
+            # 不依赖浏览器是否已登录工作台账号。
+            if p == "/api/integration/editor-context" and method == "GET":
+                if not (self._cid or self._admin
+                        or _ig.check_token(self.headers.get("Authorization") or "")[0]):
+                    return self.send_json({"error": "session_expired",
+                                           "message": "请先登录"}, 401)
+                jid = (q.get("jobId") or [""])[0]
+                job = _ig.load_job(jid)
+                if not job:
+                    return self.send_json({"error": "job_not_found",
+                                           "message": "任务不存在"}, 404)
+                proj = load_project(job.get("projectId") or "")
+                if not proj:
+                    return self.send_json({"error": "project_not_found",
+                                           "message": "任务对应的项目不存在"}, 404)
+                return self.send_json({"ok": True, "job": job, "project": proj})
+
+            # ---- 以下接口一律要 Bearer 集成令牌 ----
+            hdr = self.headers.get("Authorization") or ""
+            ok, reason = _ig.check_token(hdr)
+            if not ok:
+                msg = {
+                    "missing_token": "缺少集成令牌（Authorization: Bearer <token>）",
+                    "invalid_token": "集成令牌无效",
+                    "integration_token_not_configured":
+                        "服务端未配置集成令牌（config.json → integration.token）",
+                }.get(reason, "集成令牌校验失败")
+                return self.send_json({"error": reason, "message": msg}, 401)
+
+            if p == "/api/integration/video-jobs" and method == "POST":
+                body = self.read_body_json()
+                code, out = _ig.create_video_job(body, host)
+                return self.send_json(out, code)
+
+            if p.startswith("/api/integration/video-jobs/") and method == "GET":
+                jid = p[len("/api/integration/video-jobs/"):]
+                code, out = _ig.get_video_job(jid, host)
+                return self.send_json(out, code)
+
+            if p == "/api/integration/video-jobs" and method == "GET":
+                return self.send_json(_ig.list_video_jobs(
+                    host, (q.get("limit") or ["50"])[0]))
+
+            # ---- 备用上传通道（共享盘不可读时） ----
+            if p == "/api/integration/uploads" and method == "POST":
+                ctype = self.headers.get("Content-Type") or ""
+                m = re.search(r"boundary=([^;]+)", ctype)
+                if not m:
+                    return self.send_json({"error": "invalid_content_type",
+                                           "message": "需要 multipart/form-data"}, 400)
+                raw = self.read_body_bytes(max_mb=_ig.max_total_mb())
+                fields = _ig._parse_multipart(raw, m.group(1).strip().strip('"'))
+                file_fields = {k: v for k, v in fields.items()
+                               if v.get("filename") and v.get("data")}
+                if not file_fields:
+                    return self.send_json({"error": "no_files",
+                                           "message": "没有收到文件"}, 400)
+                if len(file_fields) > _ig.max_files():
+                    return self.send_json({"error": "too_many_files",
+                                           "message": "单次最多上传 %d 个文件" % _ig.max_files()}, 400)
+                # 归属：sourceId 指定则幂等命中已有任务，否则新建
+                sid = (fields.get("sourceId") or {}).get("data") or b""
+                sid = sid.decode("utf-8", "replace").strip()
+                title = (fields.get("title") or {}).get("data") or b""
+                title = title.decode("utf-8", "replace").strip()
+                existing = _ig.find_by_source(sid) if sid else None
+                if existing:
+                    return self.send_json({"ok": True, "jobId": existing["jobId"],
+                                           "status": _ig._derive_status(existing),
+                                           "editorUrl": existing.get("editorUrl"),
+                                           "duplicate": True})
+                job_id = _ig._new_job_id()
+                os.makedirs(project_path(job_id), exist_ok=True)
+                dest = os.path.join(project_path(job_id), "uploads")
+                entries = _ig.store_upload(file_fields, dest)
+                proj = {"id": job_id, "name": title or ("Video job " + job_id),
+                        "created": time.time(), "uploads": entries, "processed": {},
+                        "elements": [], "cameramove": [], "storyboards": [],
+                        "handheld_videos": [], "exports": [], "smart_photos": {},
+                        "owner_sid": None, "owner_cid": None,
+                        "integration": {"sourceId": sid, "jobId": job_id, "notes": ""}}
+                save_project(proj)
+                job = {"jobId": job_id, "sourceId": sid, "title": proj["name"],
+                       "status": "created", "projectId": job_id,
+                       "editorUrl": _ig.build_editor_url(job_id, host),
+                       "files": [{"name": e["fname"], "type": e.get("kind")} for e in entries],
+                       "created": time.time(), "updated": time.time(), "error": None}
+                with _ig._LOCK:
+                    _ig.save_job(job)
+                    if sid:
+                        _ig.register_source(sid, job_id)
+                return self.send_json({"ok": True, "jobId": job_id, "status": "created",
+                                       "editorUrl": job["editorUrl"]}, 201)
+
+            return self.send_json({"error": "not found",
+                                   "message": "未知集成接口：%s %s" % (method, p)}, 404)
+        except ValueError as e:
+            return self.send_json({"error": "bad_request", "message": str(e)}, 400)
+        except Exception as e:
+            traceback.print_exc()
+            return self.send_json({"error": "internal_error",
+                                   "message": "%s: %s" % (e.__class__.__name__, str(e)[:200])}, 500)
+
     def serve_file(self, path, content_type, download_name=None):
         try:
             f = open(path, "rb")
@@ -2131,7 +2307,14 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if p == "/api/enter":
                 return self._handle_enter(q)
+            # ---- 集成接口（2026-12-09）：独立 Bearer 令牌，不走账号会话 ----
+            if p.startswith("/api/integration/"):
+                return self._handle_integration(p, q, "GET")
             if p == "/" or p == "/index.html":
+                return self.serve_file(os.path.join(STATIC, "index.html"), "text/html; charset=utf-8")
+            # 集成任务编辑页深链（2026-12-09）：/projects/<jobId>
+            # 返回与首页同一个 studio 页面，由前端按 URL 接管既有项目。
+            if p.startswith("/projects/") and len(p.split("/")) == 3:
                 return self.serve_file(os.path.join(STATIC, "index.html"), "text/html; charset=utf-8")
             if p == "/login.html":
                 return self.serve_file(os.path.join(STATIC, "login.html"), "text/html; charset=utf-8")
@@ -2167,7 +2350,9 @@ class Handler(SimpleHTTPRequestHandler):
                         if len(parts) < 3 or parts[1] != str(self._cid or ""):
                             return self.send_json({"error": "forbidden"}, 403)
                     elif seg and not self._owner_ok(seg):
-                        return self.send_json({"error": "forbidden"}, 403)
+                        # 2026-12-09 集成任务：持集成令牌或已登录账号即可取素材
+                        if not self._integration_media_ok(seg, rel):
+                            return self.send_json({"error": "forbidden"}, 403)
                 ext = p.rsplit(".", 1)[-1].lower()
                 ct = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
                       "mp4": "video/mp4", "m4v": "video/mp4", "webm": "video/webm",
@@ -2199,7 +2384,9 @@ class Handler(SimpleHTTPRequestHandler):
             if p == "/api/project":
                 pid = q["id"][0]
                 if not self._owner_ok(pid):
-                    return self.send_json({"error": "forbidden"}, 403)
+                    # 2026-12-09 集成任务：持集成令牌可读该任务项目
+                    if not self._integration_media_ok(pid, pid):
+                        return self.send_json({"error": "forbidden"}, 403)
                 return self.send_json({"project": load_project(pid)})
             if p == "/api/job":
                 with JOBS_LOCK:
@@ -2215,6 +2402,30 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"categories": [], "templates": []})
                 except Exception as _e:
                     return self.send_json({"error": str(_e)}, 500)
+            if p == "/palette.html":
+                return self.serve_file(os.path.join(STATIC, "palette.html"), "text/html; charset=utf-8")
+            if p == "/api/palette/palettes":
+                try:
+                    return self.send_json({"palettes": palette_auto.palettes()})
+                except Exception as _e:
+                    return self.send_json({"error": str(_e)[:300]}, 500)
+            # 配色拼图产物在 data/_palette/ 下。线上台的 /media/ 路由会做 owner
+            # 隔离，而 _palette 不是项目目录（没有 project.json），这里用专门的
+            # 静态路由放行，仅做目录穿越防护。
+            if p.startswith("/data/_palette/"):
+                rel = unquote(p[len("/data/"):])   # 形如 _palette/out_xxx/文件
+                segs = [x for x in rel.split("/") if x and x not in (".", "..") and "/" not in x and "\\" not in x]
+                fp = os.path.join(DATA, *segs)     # segs 首段已是 _palette，不再重复拼
+                if not os.path.abspath(fp).startswith(os.path.abspath(os.path.join(DATA, "_palette"))):
+                    return self.send_json({"error": "forbidden"}, 403)
+                ext = p.rsplit(".", 1)[-1].lower()
+                ct = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                      "mp4": "video/mp4", "txt": "text/plain"}.get(ext, "application/octet-stream")
+                # ?dl=<name> → 触发浏览器下载并指定文件名。
+                # 这条路由走的是 /data/_palette/（不是 /media/），原先漏了 dl：
+                # 客户点「下载」拿到的是 palette_2026..._%E8%A7%86%E9%A2%91BGM.mp4。
+                dl = q.get("dl", [None])[0]
+                return self.serve_file(fp, ct, download_name=dl if dl else None)
             if p == "/api/config":
                 c = dict(CONFIG)
                 c["cloud_token"] = bool(c.get("cloud_token"))
@@ -2520,6 +2731,9 @@ class Handler(SimpleHTTPRequestHandler):
         p = unquote(u.path)
         self._quota_hold = getattr(self, "_quota_hold", None)
         try:
+            # ---- 集成接口（2026-12-09）：独立 Bearer 令牌，不走账号会话 ----
+            if p.startswith("/api/integration/"):
+                return self._handle_integration(p, q, "POST")
             # ---- 账号系统接口（整合副本） ----
             # ---- 运营记录页登录：邮箱 + 密码（pbkdf2 校验），通过即签发管理员会话 ----
             if p == "/api/auth/diag":
@@ -2931,6 +3145,155 @@ class Handler(SimpleHTTPRequestHandler):
                 self._gen_ctx = {"flow_id": detail.get("flow_id"), "cid": self._cid,
                                  "template": p, "ts": time.time()}
 
+            if p == "/api/palette/match":
+                name = safe_name(unquote(q.get("name", ["photo.jpg"])[0]))
+                if os.path.splitext(name)[1].lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+                    name += ".jpg"
+                raw = self.read_body_bytes(50)
+                if not raw:
+                    return self.send_json({"error": "Empty upload"}, 400)
+                root = os.path.join(DATA, "_palette")
+                os.makedirs(root, exist_ok=True)
+                tag = "%d_%s" % (int(time.time() * 1000), name)
+                fp = os.path.join(root, safe_name(tag))
+                with open(fp, "wb") as f:
+                    f.write(raw)
+                try:
+                    key, info, conf, ranked = palette_auto.match_photo(fp)
+                except Exception as e:
+                    return self.send_json({"error": "匹配失败: %s" % str(e)[:300]}, 500)
+                return self.send_json({
+                    "key": key, "name": info["name"], "hex": info["hex"],
+                    "rgb": list(info["rgb"]), "conf": round(conf, 3),
+                    "ranked": [{"id": k, "dist": round(d, 4),
+                                "hex": palette_auto.color_match.PALETTE[k]["hex"]} for k, d in ranked],
+                    "photo": os.path.basename(fp),
+                    "preview_url": "/data/_palette/" + quote(os.path.basename(fp)),
+                })
+            if p == "/api/palette/recommend":
+                # 主流程上传的照片（项目内绝对路径）→ 色系推荐，只读、毫秒级。
+                body = self.read_body_json()
+                src = body.get("src") or ""
+                if not src or not os.path.isfile(src):
+                    return self.send_json({"error": "Photo not found — upload a photo first"}, 400)
+                try:
+                    key, info, conf, ranked = palette_auto.match_photo(src)
+                except Exception as e:
+                    return self.send_json({"error": "Match failed: %s" % str(e)[:300]}, 500)
+                return self.send_json({
+                    "key": key, "name": info["name"], "hex": info["hex"],
+                    "rgb": list(info["rgb"]), "conf": round(conf, 3),
+                    "ranked": [{"id": k, "dist": round(d, 4),
+                                "hex": palette_auto.color_match.PALETTE[k]["hex"]} for k, d in ranked],
+                    "palettes": palette_auto.palettes(),
+                })
+            if p == "/api/palette/render":
+                body = self.read_body_json()
+                # 主流程传 src（项目内绝对路径）；独立页旧版传 photo（_palette 下文件名）。
+                src = body.get("src") or ""
+                if src and os.path.isfile(src):
+                    photo = src
+                else:
+                    photo_name = safe_name(body.get("photo", ""))
+                    photo = os.path.join(DATA, "_palette", photo_name)
+                if not os.path.isfile(photo):
+                    return self.send_json({"error": "照片不存在，请重新上传"}, 400)
+                key = body.get("key") or None       # 客户改选的色系（后端会强制锁定到产品图）
+                # 画幅：主流程 Step3 选 9:16 / 1:1；旧调用方不传则默认 9:16
+                ratio = body.get("ratio") or "9:16"
+                if ratio not in ("9:16", "1:1"):
+                    ratio = "9:16"
+                jid = new_job("palette")
+
+                # 配乐：Step4 的「模板音乐 / 自己的曲子 / 无音乐」。
+                # 2026-12-09 客户反馈「这个模版很多功能用不了」——此前这些字段完全没接。
+                _want_bgm = body.get("bgm")
+                _silent = bool(body.get("silent")) or (
+                    isinstance(_want_bgm, str) and _want_bgm.strip().lower() in ("__none__", "none"))
+                _bgm_path = None
+                if not _silent and isinstance(_want_bgm, str) and _want_bgm.strip():
+                    _n = _want_bgm.strip()
+                    if not _n.lower().endswith(".mp3"):
+                        _n += ".mp3"
+                    _n = safe_name(_n)
+                    if _n.startswith("user_"):
+                        _cand = os.path.join(BGM_DIR, _n)
+                        if os.path.isfile(_cand):
+                            _bgm_path = _cand
+                _vo = body.get("voiceover") or {}
+                _branding = body.get("branding")
+
+                # 进度条按阶段推进（palette_auto 每阶段回调一次），
+                # 避免进度条长时间钉在 15% 让人以为卡死。
+                _stage = {"n": 0}
+                _pct_by_stage = {1: 12, 2: 26, 3: 38, 4: 62, 5: 94}
+
+                def progress(msg):
+                    _stage["n"] += 1
+                    job_progress(jid, _pct_by_stage.get(_stage["n"], 15), 100, msg)
+
+                def task():
+                    out = os.path.join(DATA, "_palette", "out_" + jid)
+                    # 串行化：抢不到锁说明有任务在渲染，先告知排队，再阻塞等待。
+                    if not _PALETTE_RENDER_LOCK.acquire(blocking=False):
+                        job_progress(jid, 8, 100, "Queued — another video is rendering, starting in a moment…")
+                        _PALETTE_RENDER_LOCK.acquire()
+                    try:
+                        res = palette_auto.render(photo, out, callback=progress, key=key, ratio=ratio,
+                                                  bgm=_bgm_path, silent=_silent)
+                    finally:
+                        _PALETTE_RENDER_LOCK.release()
+                    res["file"] = os.path.join(out, res["video"])
+                    res["secs"] = res.get("duration")
+                    # 口播后处理（与其它模版同一套）：成片已含 BGM → 自动压低 BGM 叠人声。
+                    # 任何失败都不影响画面交付，前端显示「Voiceover unavailable」+ 原因。
+                    vo_meta = None
+                    vo_error = None
+                    if _vo.get("on"):
+                        try:
+                            from core import voiceover as _volib
+                            _cfg2 = dict(CONFIG.get("storyboard_api") or {})
+                            _dur = float(res.get("duration") or 12.0)
+
+                            def _vprog(done, total_, msg=""):
+                                job_progress(jid, 72 + int(done) * 26 // max(1, int(total_ or 100)),
+                                             100, msg or "Adding voiceover")
+
+                            _vo_out = res["file"] + ".vo.mp4"
+                            vo_meta = _volib.voiceover_on_rendered(
+                                res["file"], _vo_out, [photo], 0.0, _dur, _dur, [],
+                                str(_vo.get("selling") or "").strip(),
+                                str(_vo.get("cta") or "view").strip(),
+                                _cfg2, progress=_vprog,
+                                beats=_volib.three_act_beats(_dur),
+                                fallback_bgm=None if _silent else (_bgm_path or palette_auto.BGM))
+                            if os.path.isfile(_vo_out) and os.path.getsize(_vo_out) > 1024:
+                                os.replace(_vo_out, res["file"])
+                        except BaseException as _vo_exc:
+                            traceback.print_exc()
+                            vo_error = "%s: %s" % (type(_vo_exc).__name__, _vo_exc)
+                    res["voiceover"] = bool(vo_meta)
+                    res["voiceover_error"] = vo_error
+                    # 报告里留一行口播记录：客户/我们回看时一眼知道这条片子有没有配音、几段。
+                    if _vo.get("on"):
+                        try:
+                            with open(os.path.join(out, res["report"]), "a", encoding="utf-8") as _rf:
+                                if vo_meta:
+                                    _rf.write("\nvoiceover: ON — %d lines, %s" % (
+                                        len(vo_meta.get("lines") or []), vo_meta.get("voice") or ""))
+                                else:
+                                    _rf.write("\nvoiceover: FAILED — " + str(vo_error))
+                        except OSError:
+                            pass
+                    res["static_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["static"]))
+                    res["video_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["video"]))
+                    res["report_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["report"]))
+                    return res
+
+                run_job(jid, task, branding=_branding)
+                # 前端统一用 `({ job } = await api(...))` 拿任务号，所以两个字段都给：
+                # job 供主流程轮询，jid 保持旧调用方（脚本/独立页）兼容。
+                return self.send_json({"jid": jid, "job": jid})
             if p == "/api/project":
                 body = self.read_body_json()
                 pid = uuid.uuid4().hex

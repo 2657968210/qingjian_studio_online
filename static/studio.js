@@ -25,6 +25,8 @@ const ST = {
   nums: [],          // TOP 5 Countdown: rank number per photo (optional, blank = auto countdown n..01)
   caps: [],          // Collection Showcase & TOP 5 Countdown: per-photo free caption (optional)
   paletteCols: null, // Color Palette Showcase: editable swatches [{name, hex}] from /api/palette-preview
+  paletteAutoKey: null,  // Color Match Studio: chosen palette id (null = suggested)
+  paletteAutoInfo: null, // Color Match Studio: {key,name,hex,rgb,conf,ranked,palettes}
   _recogDone: {},     // paths already sent for auto-label recognition (avoid duplicate calls)
   _recogPend: {},     // paths currently being recognized (show "Recognizing…" placeholder)
   _autoLabel: {},     // 2026-12-02: index -> 自动识别产生的 label 原文（用于判断用户是否手改）
@@ -93,7 +95,30 @@ function isMoodboardTpl() {
   return !!(ST.template && ST.template.pipeline === "moodboard_showcase");
 }
 
+/* Color Match Studio: one photo → colour suggestion (client may change) → collage + video. */
+function isPaletteAutoTpl() {
+  return !!(ST.template && ST.template.pipeline === "palette_auto");
+}
+
 /* ---------------- tiny helpers ---------------- */
+
+/* 2026-12-09 集成令牌：深链 ?token=xxx 带过来的令牌，读一次存 sessionStorage，
+   随即从地址栏抹掉（避免令牌留在浏览器历史 / 复制链接里）。
+   令牌不写死在页面里，只在用户点开的链接里短暂出现。 */
+const IG_TOKEN_KEY = "jp.integration.token";
+function igToken() {
+  try {
+    const u = new URL(location.href);
+    const t = u.searchParams.get("token");
+    if (t) {
+      try { sessionStorage.setItem(IG_TOKEN_KEY, t); } catch (e) {}
+      u.searchParams.delete("token");
+      history.replaceState(null, "", u.pathname + (u.search || "") + (u.hash || ""));
+      return t;
+    }
+    return sessionStorage.getItem(IG_TOKEN_KEY) || "";
+  } catch (e) { return ""; }
+}
 
 async function api(path, body) {
   // 2026-12-02 多语言：出片请求带上当前界面语言，后端据此起稿口播/字幕并翻译手填文案。
@@ -106,9 +131,13 @@ async function api(path, body) {
     if (!["en", "zh", "fr", "es", "it", "pt"].includes(_lang)) _lang = "en";
     payload = Object.assign({}, payload, { lang: _lang });
   }
+  const headers = payload ? { "Content-Type": "application/json" } : {};
+  // 集成令牌通道：只有 URL/会话里带了令牌才发，平时完全不带（零影响）
+  const _tk = igToken();
+  if (_tk) headers["Authorization"] = "Bearer " + _tk;
   const opt = payload
-    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
-    : {};
+    ? { method: "POST", headers: headers, body: JSON.stringify(payload) }
+    : { headers: headers };
   const r = await fetch(path, opt);
   let j = {};
   try { j = await r.json(); } catch (e) { /* non-JSON */ }
@@ -202,6 +231,49 @@ async function openSession() {
   ST.project = project;
 }
 
+/* ============================================================================
+   集成任务深链（2026-12-09）· /projects/<jobId>
+   ---------------------------------------------------------------------------
+   素材管理工作台点「发送到视频工具」后，服务端已把共享盘素材复制进项目目录。
+   用户打开编辑器地址时，这里直接把那个既有项目接管过来当当前会话，
+   素材已经在项目里（uploads），不需要再上传一次。
+   —— 纯增量：URL 里没有 jobId 时行为与原来完全一致。
+   ========================================================================== */
+function parseIntegrationJobId() {
+  try {
+    const m = /^\/projects\/([A-Za-z0-9_\-]+)\/?$/.exec(location.pathname || "");
+    return m ? m[1] : "";
+  } catch (e) { return ""; }
+}
+
+/* 把集成任务的项目接管为当前会话：读项目 → 回填 ST.photos → 停在第 1 步。
+   返回 true 表示接管成功（调用方不要再建新会话）。 */
+async function adoptIntegrationProject(jobId) {
+  const r = await api("/api/integration/editor-context?jobId=" + encodeURIComponent(jobId));
+  const proj = r.project;
+  if (!proj || !proj.id) throw new Error("Project not found");
+  ST.project = proj;
+  try { sessionStorage.setItem(SESSION_KEY, proj.id); } catch (e) {}
+  // 回填素材：uploads 条目里的 file 就是项目内文件名，
+  // photoUrl() 会拼成 /media/<pid>/uploads/<file>，与正常上传路径一致。
+  const ups = proj.uploads || [];
+  ST.photos = ups.map((e) => ({ path: e.path, file: e.file, dim: null }));
+  ST.labels = [];
+  ST.shots = [];
+  ST.focuses = [];
+  ST.skus = [];
+  ST.nums = [];
+  ST.caps = [];
+  try {
+    const jb = r.job || {};
+    if (jb.title) {
+      const nm = document.querySelector("#projectName");
+      if (nm) nm.value = jb.title;
+    }
+  } catch (e) {}
+  return true;
+}
+
 async function startOver() {
   ST.photos = [];
   ST.template = null;
@@ -271,7 +343,9 @@ function renderTplChips() {
 function filteredTemplates() {
   const q = TPL_Q.trim().toLowerCase();
   return (TPL_ALL.templates || []).filter((t) => {
-    if (TPL_CAT !== "all" && t.category !== TPL_CAT) return false;
+    // 2026-12-10：一个模板可归入多个目录，数组优先，老模板回退单值
+    const cats = (t.categories && t.categories.length) ? t.categories : [t.category];
+    if (TPL_CAT !== "all" && cats.indexOf(TPL_CAT) < 0) return false;
     if (!q) return true;
     const hay = (t.name + " " + (t.desc || "") + " " + styleName(t) + " " +
       movesText(t)).toLowerCase();
@@ -500,6 +574,7 @@ async function gotoStep2() {
   if (!ST.template) { toast("Pick a template first."); return; }
   const t = ST.template;
   const isCut = t.pipeline === "card_pan";
+  const isPA = isPaletteAutoTpl();
   const isMulti = t.pipeline === "multi_suite";
   const isScroll = t.pipeline === "scroll_gallery";
   const isFour = isFourGridTpl();
@@ -517,7 +592,9 @@ async function gotoStep2() {
           (styleName(t) ? ' <span class="tpl-style s-' + esc(t.style || "") + '">' + esc(styleName(t)) + "</span>" : "") +
         "</div>" +
         '<div class="pick-moves">' + esc(movesText(t)) + "</div>" +
-        '<div class="pick-note">' + (isCut
+        '<div class="pick-note">' + (isPA
+          ? "Add ONE product photo in one of the five 2027 shades (Aqua, Powder Blue, Plum, Burgundy, Moss Green). It sets the colour and replaces the invitation card."
+          : isCut
           ? "Add 1\u20138 photos of the same invitation design. Include a full view and close-ups of details you\u2019d like to highlight."
           : isMulti
           ? "Add 2\u20138 photos, one per design. Name each design under its photo."
@@ -771,7 +848,7 @@ async function addFiles(files) {
   // 99 = effectively unlimited (matches card_pan / carousel / decor / collage).
   // Wedding Color Inspiration / Beat-Synced / Three-Panel / Top Picks now take
   // any number of photos (user: no upper limit). Collection & Grid keep the 8 cap.
-  const cap = (isMultiTpl() || isFourGridTpl()) ? 8 : 99;
+  const cap = isPaletteAutoTpl() ? 1 : ((isMultiTpl() || isFourGridTpl()) ? 8 : 99);
   ST.busy = true;
   updateGenBtn();
   let accepted = ST.photos.length, skipped = 0, done = 0;
@@ -920,6 +997,8 @@ function allPhotosSquare() {
 /* Format the template is framed for (templates.json → recommended_ratio).
    Square-photo sessions override it with 1:1 so nothing gets cropped. */
 function defaultRatio() {
+  // Color Match Studio: square product photo → 1:1 (dedicated 2-row layout); else 9:16.
+  if (isPaletteAutoTpl()) return allPhotosSquare() ? "1:1" : "9:16";
   if (allPhotosSquare()) return "1:1";
   const r = ST.template && ST.template.recommended_ratio;
   return RATIOS.some((x) => x.id === r) ? r : RATIOS[0].id;
@@ -1004,9 +1083,12 @@ function renderStep4() {
                    : ((t && t.target_secs) || 15);
   const info = $("#voTplInfo");
   if (info) {
+    // palette_auto 两种画幅长度不同，target_secs 已是完整短语，别再拼 "-second video"
+    const lenTxt = pipe === "palette_auto" ? "about 10s (1:1) or 16s (9:16)"
+                                           : secs + "-second video";
     info.textContent = (t ? jpT(t.name) + " \u00B7 " : "") +
       n + " " + jpT(n === 1 ? "photo" : "photos") + " \u00B7 " +
-      jpT(secs + "-second video") + " \u00B7 " + (ST.ratio || "9:16");
+      (pipe === "palette_auto" ? lenTxt : jpT(lenTxt)) + " \u00B7 " + (ST.ratio || "9:16");
   }
   // Cinematic Cut now offers captions & voiceover like the other templates —
   // the standard step-4 heading/lede applies to it too (set for every template).
@@ -1023,7 +1105,7 @@ function renderStep4() {
   // 字体字号按模版设计 → 隐藏客户字体选择与预览；无文字模版才可选字体。
   const NATIVE_FONT_TPL = ["multi_suite", "four_grid", "collage_palette",
                            "fast_cut", "top5", "carousel", "bw_reveal",
-                           "zoom_punch", "before_after"];
+                           "zoom_punch", "before_after", "palette_auto"];
   const nativeFont = NATIVE_FONT_TPL.indexOf(pipe) >= 0;
   // 2026-11-11 用户②：Wedding Signage & Decor(decor_show) 字体入口对齐 Beat-Synced——
   // 显示字体下拉（默认斜体 CG），让客户可选 serif/light/script；不再隐藏。
@@ -1066,8 +1148,11 @@ function renderStep4() {
   // （开关 + 字体下拉 + 文案输入框一并隐藏），与其它模版切换时再按各自规则显示。
   // 2026-11-25：Moodboard 画面全程无文字，同款处理（它的 step4 换成了色块编辑卡）。
   const noText = pipe === "scroll_gallery" || pipe === "three_screen" ||
-                 pipe === "moodboard_showcase";
+                 pipe === "moodboard_showcase" || pipe === "palette_auto";
   const sc0 = $("#subCaptions"); if (sc0) sc0.hidden = noText;
+  // Color Match Studio: dedicated colour-match card
+  const spa = $("#subPaletteAuto"); if (spa) spa.hidden = pipe !== "palette_auto";
+  if (pipe === "palette_auto") refreshPaletteAuto();
   // top5/carousel 的文字（标题/名次/SKU）在 step2 每图下编辑，step4 没有
   // 对应输入框 → 开关打开也不显示空的 capFields。
   const cf = $("#capFields");
@@ -1174,6 +1259,62 @@ async function fetchCaptionSuggest(force) {
     if (ids.sub && j.sub) _capPut(ids.sub, j.sub);
     updateFontPreview();
   } catch (e) { /* 建议失败静默：字段保留默认/占位，不阻塞渲染流程 */ }
+}
+
+/* ============================================================================
+   Color Match Studio · 配色锁定 + 产品图顶替（2026-12-09 客户口径变更）
+   上传的产品图同时承担两件事：① 决定色系（取色后再锁定，不允许改选，否则串色）；
+   ② 顶替模板里的请柬产品图。渲染时把 key 提交给服务端，服务端同样会强制锁定。
+   ========================================================================== */
+async function refreshPaletteAuto(force) {
+  if (!isPaletteAutoTpl() || !ST.photos.length) return;
+  const keySig = "pa|" + ST.photos[0].path;
+  if (!force && ST.paletteAutoInfo && refreshPaletteAuto._key === keySig) {
+    renderPaletteAutoSwatches(); return;
+  }
+  refreshPaletteAuto._key = keySig;
+  try {
+    const j = await api("/api/palette/recommend", {
+      project: ST.project && ST.project.id,
+      src: ST.photos[0].path,
+    });
+    ST.paletteAutoInfo = j;
+    ST.paletteAutoKey = j.key;              // 色系跟随产品图，锁定不可改
+    renderPaletteAutoSwatches();
+  } catch (e) { /* 推荐失败静默：渲染时服务端仍会按照片取色 */ }
+}
+
+function renderPaletteAutoSwatches() {
+  const box = $("#paSwatches");
+  if (!box) return;
+  const info = ST.paletteAutoInfo || {};
+  const list = info.palettes || [];
+  // 2026-12-09 客户口径：上传的产品图会顶替模板里的请柬位，它的颜色改不了，
+  // 所以色系必须跟随产品图锁定——否则会出现「青色请柬 + 酒红场景」的串色。
+  const chosen = info.key || ST.paletteAutoKey;
+  // 5 个色全部平铺展示（不只显示命中那个）：客户要能一眼看到 2027 有哪五个色，
+  // 才知道该上传哪种颜色的产品图。选中项高亮并标 "Your colour"，其余照常可见。
+  box.innerHTML = list.map((p) => {
+    const on = p.id === chosen;
+    return '<span class="pa-swatch' + (on ? " on" : "") + '" title="' + esc(p.name + " " + p.hex) + '"' +
+      ' style="display:inline-flex;align-items:center;gap:9px;padding:7px 12px;border:1px solid ' +
+      (on ? "var(--accent-deep)" : "var(--line-strong)") + ';border-radius:999px;background:' +
+      (on ? "var(--accent-tint)" : "var(--surface)") + ';color:inherit">' +
+      '<span style="width:18px;height:18px;border-radius:50%;background:' + esc(p.hex) +
+      ';border:1px solid rgba(0,0,0,.12);flex:none"></span>' +
+      '<span style="font-size:13px;line-height:1.15">' + esc(p.name) + '</span>' +
+      (on ? '<span class="hint" style="margin:0;font-size:10.5px">Your colour</span>' : "") +
+      "</span>";
+  }).join("");
+  const sug = $("#paSuggest");
+  if (sug) {
+    if (info.name && info.conf != null) {
+      sug.hidden = false;
+      sug.textContent = "Locked to " + info.name + " \u2014 " +
+        Math.round(info.conf * 100) + "% match to your product photo.";
+    } else { sug.hidden = true; }
+  }
+  box.onclick = () => {};
 }
 
 /* ============================================================================
@@ -1517,7 +1658,26 @@ async function generate() {
   const srcs = ST.photos.map((p) => p.path);
   let job;
   try {
-    if (t.pipeline === "card_pan") {
+    if (t.pipeline === "palette_auto") {
+      // Color Match Studio: ONE photo = the product photo. It sets the colour
+      // (locked) and replaces the invitation card. Step 3 picks 9:16 or 1:1,
+      // and each ratio has its own collage layout (9:16 = 3 rows, 1:1 = 2 rows).
+      const body = {
+        project: ST.project.id,
+        src: srcs[0],
+        ratio: ST.ratio,
+      };
+      if (ST.paletteAutoKey) body.key = ST.paletteAutoKey;
+      // Step4 的可选项此前没接：配乐（模板曲/自己的曲/无音乐）+ 品牌尾板 + 口播
+      applyBgm(body);
+      const _voPA = voPayload();
+      if (_voPA) body.voiceover = _voPA;
+      setRender(2, "Building your colour-matched collage in " + ST.ratio + "…");
+      const _pr = await api("/api/palette/render", body);
+      // 服务端返回 {jid, job}；容错取一个，避免 job=undefined 后无限轮询。
+      job = _pr.job || _pr.jid;
+      if (!job) throw new Error("render request returned no job id");
+    } else if (t.pipeline === "card_pan") {
       const body = {
         project: ST.project.id,
         // 2026-10-27 multi-photo: send every photo — each gets its own detected
@@ -1874,7 +2034,25 @@ async function generate() {
       ({ job } = await api("/api/cameramove/render", body));
     }
     const voReq = !!voPayload();   // 2026-11-06: voiceover requested? (surface failures)
-    const res = await pollJob(job, (j) => setRender(j.progress || 5, j.msg || "Creating…"));
+    let res = await pollJob(job, (j) => {
+      const msg = j.msg || "Creating…";
+      // Color Match Studio 渲染约 25s，进度文案后挂已用时长，避免"卡死"观感。
+      if (t.pipeline === "palette_auto") {
+        const secs = Math.round((Date.now() - t0) / 1000);
+        setRender(j.progress || 5, msg + "  ·  " + secs + "s");
+      } else {
+        setRender(j.progress || 5, msg);
+      }
+    });
+    // Color Match Studio: normalize colour-pipeline result to the common shape.
+    // 注意必须优先取 *_url：服务端 video/static 只是文件名，video_url 才是可播放地址。
+    // （曾写成 res.video || res.video_url，结果拿到裸文件名 → 浏览器 MEDIA_ERR_SRC_NOT_SUPPORTED）
+    if (t.pipeline === "palette_auto") {
+      res.video = res.video_url || res.video;
+      res.static = res.static_url || res.static;
+      res.secs = res.secs || res.duration;
+    }
+
     const secs = res.secs || 0;
     // 2026-11-12 用户：下载文件名与模板名称一致（不再是 invitation-promo-XXs.mp4）。
     // 只剔除文件系统/URL 非法字符，空格、&、→ 等原样保留以贴近模板名；
@@ -1889,7 +2067,8 @@ async function generate() {
     $("#btnDownload").setAttribute("download", name);
     // Below the video: duration · format · template (+ optional add-ons).
     $("#resultMeta").textContent = jpT(fmt1(secs) + " seconds") + " \u00B7 " + ST.ratio + " \u00B7 " + jpT(t.name) +
-      (res.captions ? " \u00B7 " + jpT("Captions") : "") +
+      (res.captions ? " · " + jpT("Captions") : "") +
+      (t.pipeline === "palette_auto" && res.name ? " · " + res.name : "") +
       (res.voiceover ? " \u00B7 " + jpT("Voiceover") : "") +
     (voReq && !res.voiceover ? " \u00B7 " + jpT("Voiceover unavailable") + (res.voiceover_error ? " (" + res.voiceover_error + ")" : "") : "") +
       (res.branding ? " \u00B7 " + jpT("Logo (branding)") : "");
@@ -2281,6 +2460,22 @@ async function boot() {
     renderRatios();
     return;
   }
+  // 2026-12-09 集成任务深链：/projects/<jobId> → 直接接管服务端已建好的项目，
+  // 素材已就位，不新建会话、不重新上传。失败则回退到普通会话流程。
+  var integJob = parseIntegrationJobId();
+  if (integJob) {
+    try {
+      await adoptIntegrationProject(integJob);
+      renderPhotos();
+      updateGenBtn();
+      await loadTemplates();
+      renderRatios();
+      toast("Materials loaded from the asset library — continue to pick a template.", 4200);
+      return;
+    } catch (e) {
+      toast("Could not open the shared job: " + e.message, 6000);
+    }
+  }
   try { await openSession(); } catch (e) { toast("Could not start a session: " + e.message, 6000); return; }
   renderPhotos();
   updateGenBtn();
@@ -2293,9 +2488,19 @@ boot();
 window.__studio = { ST, RATIOS, goStep, addFiles, generate, gotoStep2, gotoStep3, startOver, openTplPreview, ratioApi,
   // 2026-11-30 推荐入口（studio_ext.js）：单视频裁剪版需要 toast 提示 + chooseTemplate 套用模板
   toast, chooseTemplate,
-  // 2026-11-26 预览模式：authcheck 探测到已登录时补建会话（幂等）
+  // 2026-12-26 集成任务深链：未登录时先预览，登录后（authcheck 探测到已登录）
+  // 需要接管集成任务的项目，而不是新建一个空会话。
   ensureSession: function () {
     if (ST.project) return Promise.resolve(true);
+    var integJob = parseIntegrationJobId();
+    if (integJob) {
+      return adoptIntegrationProject(integJob).then(function () {
+        renderPhotos(); updateGenBtn(); return true;
+      }).catch(function (e) {
+        toast("Could not open the shared job: " + e.message, 6000);
+        return openSession().then(function () { renderPhotos(); updateGenBtn(); return true; });
+      });
+    }
     return openSession().then(function () { renderPhotos(); updateGenBtn(); return true; });
   }
 };
