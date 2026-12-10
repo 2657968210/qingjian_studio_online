@@ -26,9 +26,13 @@ from color_match import PALETTE, build_all_fingerprints, match, scene_paths
 W, H = 1080, 1920
 MARGIN, GAP = 16, 10        # 画布外边距 / 图与图之间的白缝（2026-12-09 按参考图收窄）
 FPS = 30
-SRC_ROOT = r"E:\推广素材\素材图\8"
+# 素材根目录：优先用随包 _palette_assets（内网/线上），找不到才回退到开发机本地盘。
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PACK_SRC = os.path.join(_ROOT, "_palette_assets")
+SRC_ROOT = _PACK_SRC if os.path.isdir(_PACK_SRC) else r"E:\推广素材\素材图\8"
 INVITE = os.path.join(SRC_ROOT, "WPL0176-白纱珍珠.png")
-BGM = r"E:\360MoveData\Users\Admin\Desktop\BGM\Soft Vow.wav"
+_PACK_BGM = os.path.join(_PACK_SRC, "_bgm", "soft_vow.mp3")
+BGM = _PACK_BGM if os.path.isfile(_PACK_BGM) else r"E:\360MoveData\Users\Admin\Desktop\BGM\Soft Vow.wav"
 DEFAULT_OUT = r"E:\工作台Workbuddy\2026-12-07-16-42-30\自动出片"
 
 SERIF = r"C:\Windows\Fonts\georgia.ttf"

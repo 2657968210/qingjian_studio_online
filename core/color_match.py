@@ -10,7 +10,10 @@ import os
 import numpy as np
 from PIL import Image
 
-SRC = r"E:\推广素材\素材图\8"
+# 素材根目录：优先用随包 _palette_assets（内网/线上），找不到才回退到开发机本地盘。
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PACK_SRC = os.path.join(_ROOT, "_palette_assets")
+SRC = _PACK_SRC if os.path.isdir(_PACK_SRC) else r"E:\推广素材\素材图\8"
 
 # 色系 -> 显示信息 + 该色系的成套场景图（用于出片取图，不参与匹配）
 PALETTE = {
