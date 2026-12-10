@@ -24,6 +24,24 @@
   "styles": [],
   "templates": [
     {
+      "id": "palette_auto",
+      "name": "2027 Trending Colours",
+      "category": "palettes",
+      "categories": ["palettes", "wedding"],
+      "pipeline": "palette_auto",
+      "cover": "/static/templates/tpl_palette_auto.mp4",
+      "poster": "/static/templates/tpl_palette_auto.jpg",
+      "target_secs": "about 10s (1:1) / 16s (9:16)",
+      "recommended_ratio": "9:16",
+      "desc": "Five shades for 2027 — Aqua, Powder Blue, Plum, Burgundy, Moss Green. Upload one product photo in the matching shade and the whole video follows that colour.",
+      "moves": [
+        {
+          "id": "summary",
+          "label": "1 photo"
+        }
+      ]
+    },
+    {
       "id": "four_grid",
       "name": "Grid Showcase",
       "category": "palettes",

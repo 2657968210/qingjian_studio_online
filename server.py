@@ -14,6 +14,12 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE)
 from core import imgproc, cammove, compose, videoapi, imgapi, elemapi, prompts, showcase, smart, autofix, safedel, craftdetect
 from core import metering as _metering
+# 2026-12-09：配色灵感拼图模板（上传1张照片→色彩指纹匹配→固定拼图+两幕视频+BGM）
+from core import palette_auto
+
+# 配色出片串行锁：4 核机器上并发出片会互相抢核（实测单条 35s 被拖到 5min+）。
+# 同一时刻只跑一个配色出片，后来的排队等待，避免"永远转圈"的观感。
+_PALETTE_RENDER_LOCK = threading.Lock()
 
 DATA = os.path.join(BASE, "data")
 STATIC = os.path.join(BASE, "static")
@@ -1650,6 +1656,31 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"categories": [], "templates": []})
                 except Exception as _e:
                     return self.send_json({"error": str(_e)}, 500)
+            # ---- 配色灵感拼图模板（2026-12-09）----
+            if p == "/palette.html":
+                return self.serve_file(os.path.join(STATIC, "palette.html"), "text/html; charset=utf-8")
+            if p == "/api/palette/palettes":
+                try:
+                    return self.send_json({"palettes": palette_auto.palettes()})
+                except Exception as _e:
+                    return self.send_json({"error": str(_e)[:300]}, 500)
+            # 配色拼图产物在 data/_palette/ 下。线上台的 /media/ 路由会做 owner
+            # 隔离，而 _palette 不是项目目录（没有 project.json），这里用专门的
+            # 静态路由放行，仅做目录穿越防护。
+            if p.startswith("/data/_palette/"):
+                rel = unquote(p[len("/data/"):])   # 形如 _palette/out_xxx/文件
+                segs = [x for x in rel.split("/") if x and x not in (".", "..") and "/" not in x and "\\" not in x]
+                fp = os.path.join(DATA, *segs)     # segs 首段已是 _palette，不再重复拼
+                if not os.path.abspath(fp).startswith(os.path.abspath(os.path.join(DATA, "_palette"))):
+                    return self.send_json({"error": "forbidden"}, 403)
+                ext = p.rsplit(".", 1)[-1].lower()
+                ct = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                      "mp4": "video/mp4", "txt": "text/plain"}.get(ext, "application/octet-stream")
+                # ?dl=<name> → 触发浏览器下载并指定文件名。
+                # 这条路由走的是 /data/_palette/（不是 /media/），原先漏了 dl：
+                # 客户点「下载」拿到的是 palette_2026..._%E8%A7%86%E9%A2%91BGM.mp4。
+                dl = q.get("dl", [None])[0]
+                return self.serve_file(fp, ct, download_name=dl if dl else None)
             if p == "/api/config":
                 c = dict(CONFIG)
                 c["cloud_token"] = bool(c.get("cloud_token"))
@@ -1702,6 +1733,157 @@ class Handler(SimpleHTTPRequestHandler):
         q = parse_qs(u.query)
         p = unquote(u.path)
         try:
+            # ---- 配色灵感拼图模板（2026-12-09）----
+            # 与既有六步流程隔离：上传照片 → 指纹匹配（同步）→ 异步出片任务。
+            if p == "/api/palette/match":
+                name = safe_name(unquote(q.get("name", ["photo.jpg"])[0]))
+                if os.path.splitext(name)[1].lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+                    name += ".jpg"
+                raw = self.read_body_bytes(50)
+                if not raw:
+                    return self.send_json({"error": "Empty upload"}, 400)
+                root = os.path.join(DATA, "_palette")
+                os.makedirs(root, exist_ok=True)
+                tag = "%d_%s" % (int(time.time() * 1000), name)
+                fp = os.path.join(root, safe_name(tag))
+                with open(fp, "wb") as f:
+                    f.write(raw)
+                try:
+                    key, info, conf, ranked = palette_auto.match_photo(fp)
+                except Exception as e:
+                    return self.send_json({"error": "匹配失败: %s" % str(e)[:300]}, 500)
+                return self.send_json({
+                    "key": key, "name": info["name"], "hex": info["hex"],
+                    "rgb": list(info["rgb"]), "conf": round(conf, 3),
+                    "ranked": [{"id": k, "dist": round(d, 4),
+                                "hex": palette_auto.color_match.PALETTE[k]["hex"]} for k, d in ranked],
+                    "photo": os.path.basename(fp),
+                    "preview_url": "/data/_palette/" + quote(os.path.basename(fp)),
+                })
+            if p == "/api/palette/recommend":
+                # 主流程上传的照片（项目内绝对路径）→ 色系推荐，只读、毫秒级。
+                body = self.read_body_json()
+                src = body.get("src") or ""
+                if not src or not os.path.isfile(src):
+                    return self.send_json({"error": "Photo not found — upload a photo first"}, 400)
+                try:
+                    key, info, conf, ranked = palette_auto.match_photo(src)
+                except Exception as e:
+                    return self.send_json({"error": "Match failed: %s" % str(e)[:300]}, 500)
+                return self.send_json({
+                    "key": key, "name": info["name"], "hex": info["hex"],
+                    "rgb": list(info["rgb"]), "conf": round(conf, 3),
+                    "ranked": [{"id": k, "dist": round(d, 4),
+                                "hex": palette_auto.color_match.PALETTE[k]["hex"]} for k, d in ranked],
+                    "palettes": palette_auto.palettes(),
+                })
+            if p == "/api/palette/render":
+                body = self.read_body_json()
+                # 主流程传 src（项目内绝对路径）；独立页旧版传 photo（_palette 下文件名）。
+                src = body.get("src") or ""
+                if src and os.path.isfile(src):
+                    photo = src
+                else:
+                    photo_name = safe_name(body.get("photo", ""))
+                    photo = os.path.join(DATA, "_palette", photo_name)
+                if not os.path.isfile(photo):
+                    return self.send_json({"error": "照片不存在，请重新上传"}, 400)
+                key = body.get("key") or None       # 客户改选的色系（后端会强制锁定到产品图）
+                # 画幅：主流程 Step3 选 9:16 / 1:1；旧调用方不传则默认 9:16
+                ratio = body.get("ratio") or "9:16"
+                if ratio not in ("9:16", "1:1"):
+                    ratio = "9:16"
+                jid = new_job("palette")
+
+                # 配乐：Step4 的「模板音乐 / 自己的曲子 / 无音乐」。
+                # 2026-12-09 客户反馈「这个模版很多功能用不了」——此前这些字段完全没接。
+                _want_bgm = body.get("bgm")
+                _silent = bool(body.get("silent")) or (
+                    isinstance(_want_bgm, str) and _want_bgm.strip().lower() in ("__none__", "none"))
+                _bgm_path = None
+                if not _silent and isinstance(_want_bgm, str) and _want_bgm.strip():
+                    _n = _want_bgm.strip()
+                    if not _n.lower().endswith(".mp3"):
+                        _n += ".mp3"
+                    _n = safe_name(_n)
+                    if _n.startswith("user_"):
+                        _cand = os.path.join(BGM_DIR, _n)
+                        if os.path.isfile(_cand):
+                            _bgm_path = _cand
+                _vo = body.get("voiceover") or {}
+                _branding = body.get("branding")
+
+                # 进度条按阶段推进（palette_auto 每阶段回调一次），
+                # 避免进度条长时间钉在 15% 让人以为卡死。
+                _stage = {"n": 0}
+                _pct_by_stage = {1: 12, 2: 26, 3: 38, 4: 62, 5: 94}
+
+                def progress(msg):
+                    _stage["n"] += 1
+                    job_progress(jid, _pct_by_stage.get(_stage["n"], 15), 100, msg)
+
+                def task():
+                    out = os.path.join(DATA, "_palette", "out_" + jid)
+                    # 串行化：抢不到锁说明有任务在渲染，先告知排队，再阻塞等待。
+                    if not _PALETTE_RENDER_LOCK.acquire(blocking=False):
+                        job_progress(jid, 8, 100, "Queued — another video is rendering, starting in a moment…")
+                        _PALETTE_RENDER_LOCK.acquire()
+                    try:
+                        res = palette_auto.render(photo, out, callback=progress, key=key, ratio=ratio,
+                                                  bgm=_bgm_path, silent=_silent)
+                    finally:
+                        _PALETTE_RENDER_LOCK.release()
+                    res["file"] = os.path.join(out, res["video"])
+                    res["secs"] = res.get("duration")
+                    # 口播后处理（与其它模版同一套）：成片已含 BGM → 自动压低 BGM 叠人声。
+                    # 任何失败都不影响画面交付，前端显示「Voiceover unavailable」+ 原因。
+                    vo_meta = None
+                    vo_error = None
+                    if _vo.get("on"):
+                        try:
+                            from core import voiceover as _volib
+                            _cfg2 = dict(CONFIG.get("storyboard_api") or {})
+                            _dur = float(res.get("duration") or 12.0)
+
+                            def _vprog(done, total_, msg=""):
+                                job_progress(jid, 72 + int(done) * 26 // max(1, int(total_ or 100)),
+                                             100, msg or "Adding voiceover")
+
+                            _vo_out = res["file"] + ".vo.mp4"
+                            vo_meta = _volib.voiceover_on_rendered(
+                                res["file"], _vo_out, [photo], 0.0, _dur, _dur, [],
+                                str(_vo.get("selling") or "").strip(),
+                                str(_vo.get("cta") or "view").strip(),
+                                _cfg2, progress=_vprog,
+                                beats=_volib.three_act_beats(_dur),
+                                fallback_bgm=None if _silent else (_bgm_path or palette_auto.BGM))
+                            if os.path.isfile(_vo_out) and os.path.getsize(_vo_out) > 1024:
+                                os.replace(_vo_out, res["file"])
+                        except BaseException as _vo_exc:
+                            traceback.print_exc()
+                            vo_error = "%s: %s" % (type(_vo_exc).__name__, _vo_exc)
+                    res["voiceover"] = bool(vo_meta)
+                    res["voiceover_error"] = vo_error
+                    # 报告里留一行口播记录：客户/我们回看时一眼知道这条片子有没有配音、几段。
+                    if _vo.get("on"):
+                        try:
+                            with open(os.path.join(out, res["report"]), "a", encoding="utf-8") as _rf:
+                                if vo_meta:
+                                    _rf.write("\nvoiceover: ON — %d lines, %s" % (
+                                        len(vo_meta.get("lines") or []), vo_meta.get("voice") or ""))
+                                else:
+                                    _rf.write("\nvoiceover: FAILED — " + str(vo_error))
+                        except OSError:
+                            pass
+                    res["static_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["static"]))
+                    res["video_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["video"]))
+                    res["report_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["report"]))
+                    return res
+
+                run_job(jid, task, branding=_branding)
+                # 前端统一用 `({ job } = await api(...))` 拿任务号，所以两个字段都给：
+                # job 供主流程轮询，jid 保持旧调用方（脚本/独立页）兼容。
+                return self.send_json({"jid": jid, "job": jid})
             if p == "/api/project":
                 body = self.read_body_json()
                 pid = uuid.uuid4().hex

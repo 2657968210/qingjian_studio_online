@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>配色灵感拼图 · Invitation Promo Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%237c8f76'/%3E%3Ctext x='16' y='21' font-family='Georgia,serif' font-size='12' fill='%23fff' text-anchor='middle'%3EJP%3C/text%3E%3C/svg%3E">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#F5F1EA;color:#221F1B;font:14px/1.6 -apple-system,"Segoe UI",sans-serif}
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:18px 32px;background:#FFFDF9;border-bottom:1px solid #DED7CA}
+  .brand{display:flex;align-items:center;gap:12px}
+  .mark{width:36px;height:36px;border-radius:50%;background:#7c8f76;color:#fff;display:grid;place-items:center;font:600 13px Georgia,serif}
+  .brand h1{margin:0;font:500 19px Georgia,serif}
+  .brand p{margin:0;font-size:10px;letter-spacing:.18em;color:#7D8471;text-transform:uppercase}
+  .back{font-size:12px;color:#6B655C;text-decoration:none;border:1px solid #DED7CA;padding:8px 14px;border-radius:3px;background:#fff}
+  .wrap{max-width:960px;margin:34px auto;padding:0 22px}
+  .eyebrow{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#7D8471;margin:0 0 8px}
+  h2{font:500 26px Georgia,serif;margin:0 0 8px}
+  .hint{color:#6B655C;margin:0 0 22px;font-size:13px}
+  .card{background:#FFFDF9;border:1px solid #DED7CA;border-radius:5px;padding:26px;margin-bottom:18px}
+  .drop{border:1.5px dashed #B9B2A2;border-radius:5px;padding:40px 20px;text-align:center;background:#FBFAF6;cursor:pointer;transition:.15s}
+  .drop:hover,.drop.over{border-color:#7c8f76;background:#F3F6F0}
+  .drop input{display:none}
+  .drop .big{font:500 17px Georgia,serif;margin-bottom:6px}
+  .drop .sm{color:#6B655C;font-size:12px}
+  .btn{display:inline-block;background:#221F1B;color:#F7F4EE;border:1px solid #221F1B;border-radius:3px;padding:11px 22px;font:500 14px inherit;cursor:pointer}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.ghost{background:#fff;color:#221F1B}
+  .row{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  .match{margin-top:16px;display:none}
+  .match.show{display:block}
+  .mswatches{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+  .sw{border:1px solid #DED7CA;border-radius:4px;padding:8px 12px;font-size:12px;background:#fff;display:flex;align-items:center;gap:8px}
+  .sw.top{border-color:#221F1B;box-shadow:0 0 0 1px #221F1B}
+  .chip{width:16px;height:16px;border-radius:3px;border:1px solid rgba(0,0,0,.15)}
+  .thumb{max-width:180px;max-height:180px;border:1px solid #DED7CA;border-radius:3px;vertical-align:middle}
+  .prog{display:none;margin:14px 0}
+  .prog.show{display:block}
+  .bar{height:6px;background:#EAE5DA;border-radius:3px;overflow:hidden;margin-top:6px}
+  .bar i{display:block;height:100%;background:#7c8f76;width:0;transition:width .3s}
+  .msg{font-size:12px;color:#6B655C}
+  .result{display:none}
+  .result.show{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:22px}
+  .result img,.result video{width:100%;border:1px solid #DED7CA;border-radius:3px;background:#fff}
+  .dl{display:inline-block;margin-top:10px;font-size:12px;color:#185FA5;text-decoration:none;border:1px solid #DED7CA;padding:7px 12px;border-radius:3px;background:#fff}
+  .note{font-size:11.5px;color:#6B655C;margin-top:14px}
+  .err{color:#A44A3F;font-size:12.5px;margin-top:10px;display:none}
+  @media(max-width:720px){.result.show{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="mark">JP</span><div><h1>配色灵感拼图</h1><p>Palette Collage · 2027 Colors</p></div></div>
+  <a class="back" href="/">← 返回工作台</a>
+</header>
+<div class="wrap">
+  <p class="eyebrow">Palette collage</p>
+  <h2>上传一张照片，自动匹配婚礼配色</h2>
+  <p class="hint">系统从照片识别整体色调，匹配 5 套 2027 主题色之一，套用固定版式生成 9:16 拼图与视频。照片只用于取色，不进入画面。</p>
+
+  <div class="card">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="image/*">
+      <div class="big">点击选择照片，或拖到此处</div>
+      <div class="sm">JPG / PNG / WebP · 建议含明显的主色调</div>
+    </label>
+    <div class="match" id="match">
+      <div class="row"><span class="thumb-wrap"><img class="thumb" id="pphoto" alt=""></span>
+        <div><p class="eyebrow">Matched palette</p><div id="mtitle" style="font:500 20px Georgia,serif"></div>
+        <div class="msg" id="mconf"></div></div></div>
+      <div class="mswatches" id="swatches"></div>
+      <button class="btn" id="render">生成拼图与视频</button>
+      <div class="prog" id="prog"><div class="msg" id="pmsg">准备中…</div><div class="bar"><i id="pbar"></i></div></div>
+      <div class="err" id="err"></div>
+    </div>
+  </div>
+
+  <div class="card result" id="result">
+    <div><p class="eyebrow">Static collage</p><img id="rst-img" alt="拼图">
+      <a class="dl" id="dl-img" href="#">下载拼图 JPG</a></div>
+    <div><p class="eyebrow">Video · 9:16 · with BGM</p><video id="rst-vid" controls playsinline></video>
+      <a class="dl" id="dl-vid" href="#">下载视频 MP4</a>
+      <p class="note" id="rnote"></p></div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let PHOTO = "", KEY = "", POLL = null;
+async function api(path, opt = {}) {
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+function fail(msg){ const e=$("err"); e.textContent=msg; e.style.display="block"; }
+async function upload(file){
+  $("err").style.display="none"; $("match").classList.remove("show");
+  try{
+    const j = await api("/api/palette/match?name=" + encodeURIComponent(file.name),
+                        { method:"POST", headers:{"Content-Type":"application/octet-stream"}, body:file });
+    PHOTO = j.photo; KEY = j.key;
+    $("pphoto").src = j.preview_url;
+    $("mtitle").textContent = j.name + "  " + j.hex;
+    $("mconf").textContent = "匹配置信度 " + Math.round(j.conf*100) + "% · 色值 RGB(" + j.rgb.join(", ") + ")";
+    $("swatches").innerHTML = (j.ranked||[]).map((r,i)=>
+      `<div class="sw${i===0?" top":""}"><span class="chip" style="background:${r.hex||"#ddd"}"></span>${r.id} · ${r.dist}</div>`).join("");
+    $("match").classList.add("show");
+  }catch(e){ fail("上传失败：" + e.message); }
+}
+$("file").addEventListener("change", e => { if(e.target.files[0]) upload(e.target.files[0]); });
+const drop=$("drop");
+["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("over")}));
+["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("over")}));
+drop.addEventListener("drop", e=>{ const f=e.dataTransfer.files[0]; if(f) upload(f); });
+
+$("render").addEventListener("click", async () => {
+  if(!PHOTO) return;
+  $("render").disabled=true; $("prog").classList.add("show"); $("err").style.display="none";
+  try{
+    const j = await api("/api/palette/render", { method:"POST", headers:{"Content-Type":"application/json"},
+                                                 body:JSON.stringify({photo:PHOTO, key:KEY}) });
+    poll(j.jid);
+  }catch(e){ $("render").disabled=false; fail(e.message); }
+});
+function poll(jid){
+  clearInterval(POLL);
+  POLL=setInterval(async()=>{
+    try{
+      // 线上台 job 接口：GET /api/job?id=<jid> → {job:{status,pct,msg,result,error}}
+      const j = await api("/api/job?id=" + encodeURIComponent(jid));
+      const job = j.job || {};
+      if(job.msg) $("pmsg").textContent=job.msg;
+      const pct = (typeof job.pct === "number") ? job.pct : job.progress;
+      if(typeof pct === "number") $("pbar").style.width=Math.min(100,pct)+"%";
+      if(job.status==="error"){ clearInterval(POLL); $("render").disabled=false; fail("出片失败：" + (job.error||"未知错误")); }
+      if(job.status==="done"){ clearInterval(POLL); done(job.result || {}); }
+    }catch(e){ clearInterval(POLL); $("render").disabled=false; fail(e.message); }
+  },1200);
+}
+function done(r){
+  $("prog").classList.remove("show"); $("render").disabled=false;
+  $("rst-img").src=r.static_url; $("dl-img").href=r.static_url; $("dl-img").download=r.static;
+  $("rst-vid").src=r.video_url;  $("dl-vid").href=r.video_url;  $("dl-vid").download=r.video;
+  $("rnote").textContent = "色系 "+r.name+" "+r.hex+" · "+r.duration+"s · "+r.frames+" 帧 · 用时 "+r.elapsed+"s";
+  $("result").classList.add("show");
+  $("result").scrollIntoView({behavior:"smooth"});
+}
+</script>
+</body>
+</html>
