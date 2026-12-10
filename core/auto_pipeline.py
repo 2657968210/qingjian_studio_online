@@ -28,8 +28,18 @@ MARGIN, GAP = 16, 10        # 画布外边距 / 图与图之间的白缝（2026-
 FPS = 30
 # 素材根目录：优先用随包 _palette_assets（内网/线上），找不到才回退到开发机本地盘。
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_PACK_SRC = os.path.join(_ROOT, "_palette_assets")
-SRC_ROOT = _PACK_SRC if os.path.isdir(_PACK_SRC) else r"E:\推广素材\素材图\8"
+
+
+def _pack_src():
+    for name in ("_palette_assets", "palette_assets"):
+        p = os.path.join(_ROOT, name)
+        if os.path.isdir(p):
+            return p
+    return ""
+
+
+_PACK_SRC = _pack_src()
+SRC_ROOT = os.environ.get("STUDIO_ASSET_ROOT", "") or _PACK_SRC or r"E:\推广素材\素材图\8"
 INVITE = os.path.join(SRC_ROOT, "WPL0176-白纱珍珠.png")
 _PACK_BGM = os.path.join(_PACK_SRC, "_bgm", "soft_vow.mp3")
 BGM = _PACK_BGM if os.path.isfile(_PACK_BGM) else r"E:\360MoveData\Users\Admin\Desktop\BGM\Soft Vow.wav"
@@ -467,6 +477,14 @@ def make_state(key, product=None, ratio="9:16"):
     hexv = info["hex"]
     name = info["name"]
     scenes = scene_paths(key)
+    # 素材没随包发出去时，不要让用户看到 "No such file or directory: E:\...\Burgundy-Cake.png"
+    # 这种毫无线索的报错（2026-12-10 线上事故），直接说清是部署包缺素材。
+    _miss = [p for p in scenes.values() if not os.path.isfile(p)]
+    if _miss:
+        raise RuntimeError(
+            "素材图缺失：%s（当前素材根目录 %s 是否存在=%s）。"
+            "部署包必须包含 _palette_assets 目录，或用环境变量 STUDIO_ASSET_ROOT 指定素材根目录。"
+            % ("; ".join(_miss[:3]), SRC_ROOT, os.path.isdir(SRC_ROOT)))
     imgs = {r: Image.open(p).convert("RGB") for r, p in scenes.items()}
     if product and os.path.isfile(product):
         invite_img, invite_single, invite_mode = prepare_product(product)

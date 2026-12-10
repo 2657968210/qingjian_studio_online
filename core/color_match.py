@@ -11,9 +11,33 @@ import numpy as np
 from PIL import Image
 
 # 素材根目录：优先用随包 _palette_assets（内网/线上），找不到才回退到开发机本地盘。
+# 2026-12-10：这里曾经写死 E:\...，线上（Linux）一取场景图就 "No such file or directory"。
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_PACK_SRC = os.path.join(_ROOT, "_palette_assets")
-SRC = _PACK_SRC if os.path.isdir(_PACK_SRC) else r"E:\推广素材\素材图\8"
+
+
+def _pack_src():
+    """随包素材目录：优先 _palette_assets，其次不带下划线的 palette_assets。"""
+    for name in ("_palette_assets", "palette_assets"):
+        p = os.path.join(_ROOT, name)
+        if os.path.isdir(p):
+            return p
+    return ""
+
+
+_PACK_SRC = _pack_src()
+_ENV_SRC = os.environ.get("STUDIO_ASSET_ROOT", "")
+SRC = _ENV_SRC or (_PACK_SRC or r"E:\推广素材\素材图\8")
+
+
+def asset_status():
+    """诊断用：报告素材根目录是否真的存在（排查线上 "No such file or directory"）。"""
+    imgs = 0
+    for dp, _dn, fn in os.walk(SRC) if os.path.isdir(SRC) else []:
+        imgs += len([f for f in fn if f.lower().endswith((".png", ".jpg", ".jpeg"))])
+    sample = os.path.join(SRC, "Burgundy", "Burgundy-Cake.png")
+    return {"root": SRC, "exists": os.path.isdir(SRC), "images": imgs,
+            "sample": sample, "sample_exists": os.path.isfile(sample)}
+
 
 # 色系 -> 显示信息 + 该色系的成套场景图（用于出片取图，不参与匹配）
 PALETTE = {

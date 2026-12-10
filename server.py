@@ -2407,6 +2407,11 @@ class Handler(SimpleHTTPRequestHandler):
                         _tpl["font"] = _ap.font_status()
                     except Exception as _fe:
                         _tpl["font"] = {"error": "%s: %s" % (type(_fe).__name__, _fe)}
+                    try:
+                        from core import color_match as _cm
+                        _tpl["assets"] = _cm.asset_status()
+                    except Exception as _ae:
+                        _tpl["assets"] = {"error": "%s: %s" % (type(_ae).__name__, _ae)}
                     return self.send_json(_tpl)
                 except FileNotFoundError:
                     return self.send_json({"categories": [], "templates": []})
