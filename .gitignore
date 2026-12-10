@@ -42,3 +42,7 @@ _tmp/
 _archive/
 # 临时推送脚本（可能填入真实 token，不进仓库）
 push_github.py
+
+# 随包素材库：色卡模板出片要用，必须进仓库（上面的 *.png 会挡住它）
+!_palette_assets/
+!_palette_assets/**
