@@ -35,9 +35,62 @@ _PACK_BGM = os.path.join(_PACK_SRC, "_bgm", "soft_vow.mp3")
 BGM = _PACK_BGM if os.path.isfile(_PACK_BGM) else r"E:\360MoveData\Users\Admin\Desktop\BGM\Soft Vow.wav"
 DEFAULT_OUT = r"E:\工作台Workbuddy\2026-12-07-16-42-30\自动出片"
 
-SERIF = r"C:\Windows\Fonts\georgia.ttf"
-WHITE = (255, 255, 255)
+# ---- 衬线字体解析（2026-12-10 修）----
+# 原来写死 C:\Windows\Fonts\georgia.ttf：内网/线上是 Linux，该文件不存在时
+# PIL 会退回内置点阵字体（固定约 11px，size 参数完全失效），色卡文字又小又糊。
+# 现在按「随包字体 → 系统字体 → 可缩放兜底」逐级找。
+_FONT_ENV = os.environ.get("STUDIO_SERIF_FONT", "")
+_HERE_DIR = os.path.dirname(os.path.abspath(__file__))
+_UP_DIR = os.path.dirname(_HERE_DIR)
+_FONT_CANDIDATES = [
+    _FONT_ENV,
+    os.path.join(_HERE_DIR, "fonts", "Gelasio-Regular.ttf"),
+    os.path.join(_HERE_DIR, "fonts", "Gelasio[wght].ttf"),
+    os.path.join(_HERE_DIR, "fonts", "Gelasio-VariableFont_wght.ttf"),
+    os.path.join(_UP_DIR, "fonts", "Gelasio-Regular.ttf"),
+    os.path.join(_UP_DIR, "_palette_assets", "fonts", "Gelasio-Regular.ttf"),
+    r"C:\Windows\Fonts\georgia.ttf",
+    r"C:\Windows\Fonts\times.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSerif-Regular.ttf",
+    "/usr/share/fonts/google-droid/DroidSerif-Regular.ttf",
+    "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+]
 
+
+def _pick_font():
+    for p in _FONT_CANDIDATES:
+        if p and os.path.isfile(p):
+            try:
+                ImageFont.truetype(p, 24)
+                return p
+            except Exception:
+                continue
+    # 兜底：扫系统字体目录，挑名字像衬线的第一个能用的
+    for d in ("/usr/share/fonts", "/usr/local/share/fonts", "/usr/share/X11/fonts"):
+        if not os.path.isdir(d):
+            continue
+        for dp, _dn, fn in os.walk(d):
+            for nm in fn:
+                low = nm.lower()
+                if not low.endswith((".ttf", ".otf")):
+                    continue
+                if not any(k in low for k in ("serif", "georgia", "times", "garamond")):
+                    continue
+                cand = os.path.join(dp, nm)
+                try:
+                    ImageFont.truetype(cand, 24)
+                    return cand
+                except Exception:
+                    continue
+    return None
+
+
+SERIF = _pick_font()
+_FONT_CACHE = {}
+WHITE = (255, 255, 255)
 INTRO_STEP, INTRO_DUR, INTRO_HOLD = 0.40, 0.28, 1.00
 SINGLE_DUR = 1.70
 
@@ -151,10 +204,29 @@ LAYOUTS = {"9:16": _layout_916(), "1:1": _layout_11_square(),
 
 
 def font(size):
-    try:
-        return ImageFont.truetype(SERIF, size)
-    except Exception:
-        return ImageFont.load_default()
+    """按字号取衬线字体（带缓存）。
+
+    SERIF 找不到时不能直接 `ImageFont.load_default()`——那是固定小号点阵字体，
+    完全无视 size，色卡文字会缩成一个点（内网 Linux 上的实际故障）。
+    优先 `load_default(size)`（Pillow ≥ 10.1 可缩放），旧版才退回点阵。
+    """
+    size = max(1, int(round(size)))
+    f = _FONT_CACHE.get(size)
+    if f is not None:
+        return f
+    f = None
+    if SERIF:
+        try:
+            f = ImageFont.truetype(SERIF, size)
+        except Exception:
+            f = None
+    if f is None:
+        try:
+            f = ImageFont.load_default(size)
+        except Exception:
+            f = ImageFont.load_default()
+    _FONT_CACHE[size] = f
+    return f
 
 
 def center_text(draw, text, cx, cy, fnt, fill):
