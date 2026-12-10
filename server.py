@@ -3223,6 +3223,12 @@ class Handler(SimpleHTTPRequestHandler):
                 _vo = body.get("voiceover") or {}
                 _branding = body.get("branding")
 
+                # 历史记录靠 data/_archive/<cid>/ 里的成片与扣点时间对齐来显示 Video 列。
+                # palette 成片原本只在 data/_palette/out_<jid>/，而 customer_videos()
+                # 会跳过所有 _ 开头目录 -> 扣了点却显示 Not available。这里捕获 cid，
+                # 任务成功后复制一份到归档目录（保留 mtime 供时间线匹配）。
+                _palette_cid = str(self._cid or "")
+
                 # 进度条按阶段推进（palette_auto 每阶段回调一次），
                 # 避免进度条长时间钉在 15% 让人以为卡死。
                 _stage = {"n": 0}
@@ -3285,6 +3291,22 @@ class Handler(SimpleHTTPRequestHandler):
                                     _rf.write("\nvoiceover: FAILED — " + str(vo_error))
                         except OSError:
                             pass
+                    # 归档成片到 data/_archive/<cid>/，让 MY ACCOUNT 的 Generation History
+                    # 能找到并播放/下载（customer_videos 只扫归档目录和普通项目目录）。
+                    # 复制而非移动：out_<jid> 仍供前端立即预览；失败只记日志不影响交付。
+                    if _palette_cid:
+                        try:
+                            _src_vid = res["file"]
+                            if os.path.isfile(_src_vid):
+                                _ad = os.path.join(ARCHIVE_DIR, _palette_cid)
+                                os.makedirs(_ad, exist_ok=True)
+                                _dst = os.path.join(_ad, "palette_%s_%s" % (jid, res["video"]))
+                                if not os.path.exists(_dst):
+                                    shutil.copy2(_src_vid, _dst)
+                                res["archived_video"] = "/media/_archive/%s/%s" % (
+                                    quote(_palette_cid), quote(os.path.basename(_dst)))
+                        except BaseException as _arc_exc:
+                            session_log("palette archive fail: %s" % _arc_exc)
                     res["static_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["static"]))
                     res["video_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["video"]))
                     res["report_url"] = "/data/_palette/out_%s/%s" % (jid, quote(res["report"]))
