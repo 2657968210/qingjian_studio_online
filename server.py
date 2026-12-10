@@ -2537,6 +2537,84 @@ class Handler(SimpleHTTPRequestHandler):
             # ==================== 后台管理系统（只读聚合，仅 admin）====================
             # 数据来源全部本地账本：email_map.json + quota.sqlite3 四表。
             # 绝不返回密码/token；只做聚合与只读查询，不改动任何账本状态。
+            if p == "/api/admin/diag":
+                # 只读诊断（仅 admin）：用于确认线上沙箱里归档目录是否可写、
+                # palette 成片是否真的落到了 data/_archive/<cid>/。
+                # 排查「扣点成功但历史 Video 显示 Not available」时直接看这里。
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                _diag = {"build": "2026-12-10-palette-archive-v1",
+                         "cwd": os.getcwd(), "base": BASE, "data": DATA,
+                         "archive_dir": ARCHIVE_DIR,
+                         "archive_exists": os.path.isdir(ARCHIVE_DIR),
+                         "data_writable": os.access(DATA, os.W_OK)}
+                try:
+                    _dirs = sorted(os.listdir(ARCHIVE_DIR)) if os.path.isdir(ARCHIVE_DIR) else []
+                    _diag["archive_dirs"] = _dirs[:30]
+                    _sample = {}
+                    for _d in _dirs[:8]:
+                        _dp = os.path.join(ARCHIVE_DIR, _d)
+                        if os.path.isdir(_dp):
+                            _fs = sorted(os.listdir(_dp))
+                            _sample[_d] = {"count": len(_fs), "latest": _fs[-3:]}
+                    _diag["archive_sample"] = _sample
+                except BaseException as _de:
+                    _diag["archive_err"] = repr(_de)
+                _cid_q = (q.get("cid") or [""])[0]
+                if _cid_q:
+                    _cd = os.path.join(ARCHIVE_DIR, _cid_q)
+                    _diag["cid_dir"] = _cd
+                    _diag["cid_dir_exists"] = os.path.isdir(_cd)
+                    if os.path.isdir(_cd):
+                        _cf = []
+                        for _f in sorted(os.listdir(_cd))[-10:]:
+                            _fp = os.path.join(_cd, _f)
+                            _cf.append({"name": _f, "size": os.path.getsize(_fp) if os.path.isfile(_fp) else 0,
+                                        "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(_fp)))})
+                        _diag["cid_files"] = _cf
+                # 写权限实测：在归档目录建一个临时文件
+                try:
+                    os.makedirs(ARCHIVE_DIR, exist_ok=True)
+                    _tf = os.path.join(ARCHIVE_DIR, "_diag_write_test.txt")
+                    with open(_tf, "w", encoding="utf-8") as _fh:
+                        _fh.write("ok")
+                    _diag["write_ok"] = True
+                    _diag["write_size"] = os.path.getsize(_tf)
+                    try:
+                        os.remove(_tf)
+                    except BaseException:
+                        pass
+                except BaseException as _we:
+                    _diag["write_ok"] = False
+                    _diag["write_err"] = repr(_we)
+                # ?selftest=1&cid=xxx ：把 data/_palette 下最新一个 mp4 复制进归档目录，
+                # 单独验证「复制」这一步在线上是否可行（与渲染流程解耦）。
+                if (q.get("selftest") or [""])[0] == "1":
+                    _st = {"ok": False}
+                    try:
+                        _pal = os.path.join(DATA, "_palette")
+                        _cand = []
+                        for _dp, _dn, _fn in os.walk(_pal):
+                            for _f in _fn:
+                                if _f.lower().endswith(_VIDEO_EXT):
+                                    _cand.append(os.path.join(_dp, _f))
+                        if _cand:
+                            _src = max(_cand, key=os.path.getmtime)
+                            _st["src"] = _src
+                            _st["src_size"] = os.path.getsize(_src)
+                            _dst_dir = os.path.join(ARCHIVE_DIR, _cid_q or "diag")
+                            os.makedirs(_dst_dir, exist_ok=True)
+                            _dst = os.path.join(_dst_dir, "selftest_" + os.path.basename(_src))
+                            shutil.copy2(_src, _dst)
+                            _st.update({"ok": True, "dst": _dst, "dst_size": os.path.getsize(_dst),
+                                        "dst_mtime": time.strftime("%Y-%m-%d %H:%M:%S",
+                                                                   time.localtime(os.path.getmtime(_dst)))})
+                        else:
+                            _st["err"] = "no video under data/_palette"
+                    except BaseException as _se:
+                        _st["err"] = repr(_se)
+                    _diag["selftest"] = _st
+                return self.send_json(_diag)
             if p == "/api/admin/overview":
                 if not self._admin:
                     return self.send_json({"error": "forbidden"}, 403)
