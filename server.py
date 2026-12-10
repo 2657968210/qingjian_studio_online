@@ -505,6 +505,8 @@ GEN_TPL_LABEL = {
     "/api/before-after": "Before-After", "/api/carousel": "New Collection",
     "/api/fast-cut": "Fast Cut", "/api/zoom-punch": "Zoom Punch",
     "/api/mix-cut": "Cinematic", "/api/moodboard-showcase": "Moodboard",
+    # 2026-12-10 补：2027 年度色模板（否则历史记录 TEMPLATE 列显示接口路径）
+    "/api/palette/render": "2027 Trending Colours",
 }
 
 # 客户成片归档目录：会话目录被 discard 删除后，历史视频仍可下载。
