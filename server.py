@@ -78,7 +78,7 @@ ACCOUNT_SECRET = os.environ.get("ACCOUNT_SECRET") or str(_ACCOUNT_CFG.get("secre
 # 明文 id 开发模式：仅本地联调允许（IT 当前链接只有明文 id）；公网必须 false。
 ALLOW_PLAIN_ID = bool(_ACCOUNT_CFG.get("allow_plain_id"))
 # 点数口径（初期统一）：每客户 200 点，每段视频 20 点 = 10 段
-INITIAL_POINTS = int(_ACCOUNT_CFG.get("initial_points") or 200)
+INITIAL_POINTS = int(_ACCOUNT_CFG.get("initial_points") or 100)
 POINTS_PER_VIDEO = int(_ACCOUNT_CFG.get("points_per_video") or 20)
 
 # ---- 运营记录页（/static/ops.html）独立账号 ----

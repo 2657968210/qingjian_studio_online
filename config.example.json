@@ -27,7 +27,7 @@
   "access_password": "",
   "account": {
     "allow_plain_id": true,
-    "initial_points": 60,
+    "initial_points": 100,
     "points_per_video": 20,
     "secret": "",
     "topup_token": "",
