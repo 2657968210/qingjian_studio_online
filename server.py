@@ -1871,15 +1871,17 @@ class Handler(SimpleHTTPRequestHandler):
         return bool(self._admin)
 
     def _plan_cap(self):
-        """客户总额度 = 基础额度 + 下单充值累计。
-        测试阶段 IT 在客户下单后调 /api/quota/topup 加积分，充值累加进可用额度。
-        （原实现只返回固定 INITIAL_POINTS；远程 IT 模式下 cap 由 IT 回源，本段为基础额度口径。）"""
+        """客户总额度口径（2026-12-21 修正）：
+        有充值记录的客户，账户总积分 = 充值额本身（档位值 600/400/200），
+        不再叠加 INITIAL_POINTS；未充值的客户保持 INITIAL_POINTS 基础额度。
+        这样名单客户精确显示档位值，名单外客户不受影响。"""
         if not self._cid:
             return 0
         try:
-            return INITIAL_POINTS + int(QUOTA.topup_total(self._cid) or 0)
+            topup = int(QUOTA.topup_total(self._cid) or 0)
         except Exception:
-            return INITIAL_POINTS
+            topup = 0
+        return topup if topup > 0 else INITIAL_POINTS
 
     def _owner_ok(self, pid):
         """浏览器客户端只能访问自己 sid 下的项目；admin 放行。
@@ -2725,7 +2727,8 @@ class Handler(SimpleHTTPRequestHandler):
                             "SELECT COUNT(*), MAX(created_at) FROM generations "
                             "WHERE customer_id=?", (cid,)).fetchone()
                         plan = a.get("plan") or _fa.get("plan") or "trial"
-                        cap = INITIAL_POINTS + int(topup or 0)
+                        _tv = int(topup or 0)
+                        cap = _tv if _tv > 0 else INITIAL_POINTS
                         items.append({
                             "customer_id": cid,
                             "email": email_of(cid, a.get("email")),
@@ -2993,9 +2996,10 @@ class Handler(SimpleHTTPRequestHandler):
                         _cid, _order, _pts, plan="gift", note=_note)
                     if not _ok:
                         return None, "write_failed", str(_detail)
+                    _tt = int(QUOTA.topup_total(_cid) or 0)
                     return {"customer_id": _cid, "points": _pts,
                             "order_no": _order, "available": (
-                                INITIAL_POINTS + int(QUOTA.topup_total(_cid) or 0))}, None, None
+                                _tt if _tt > 0 else INITIAL_POINTS)}, None, None
 
                 if p == "/api/admin/grant":
                     _cid = _b.get("customer_id") or _b.get("cid")
@@ -3219,9 +3223,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if not ok:
                     code = 409 if detail.get("reason") == "order_customer_mismatch" else 400
                     return self.send_json({"ok": False, **detail}, code)
-                # 返回该客户最新余额（基础 + 充值 - 已用 - 预占）
+                # 返回该客户最新余额（有充值=充值额，否则基础分；- 已用 - 预占）
                 try:
-                    bal = QUOTA.balance(cid, INITIAL_POINTS + int(QUOTA.topup_total(cid) or 0))
+                    _tt = int(QUOTA.topup_total(cid) or 0)
+                    bal = QUOTA.balance(cid, _tt if _tt > 0 else INITIAL_POINTS)
                 except Exception:
                     bal = None
                 return self.send_json({"ok": True, "idempotent": idem,
