@@ -492,6 +492,19 @@ function closeTplPreview() {
   $("#tplLightbox").hidden = true;
 }
 
+/* 2026-12-21 · how-to guide 教学视频弹窗（未登录可看；点开才加载，关闭即暂停释放） */
+function openGuideVideo() {
+  const v = $("#guideLbVideo");
+  if (!v.getAttribute("src")) v.src = "/static/guide/howto.mp4";
+  $("#guideLightbox").hidden = false;
+  try { v.play().catch(() => {}); } catch (e) {}
+}
+function closeGuideVideo() {
+  const v = $("#guideLbVideo");
+  try { v.pause(); } catch (e) {}
+  $("#guideLightbox").hidden = true;
+}
+
 /* 2026-11-03 · 上传照片点击放大预览（lightbox）
    2026-11-12 用户：放大后还要能「再次放大」——滚轮 / +− 按钮连续缩放（1x~5x），
    放大后可拖拽平移，双击在 1x 与 2x 间切换，Fit 复位。 */
@@ -2177,6 +2190,12 @@ function bind() {
   $("#tplLightbox").addEventListener("click", (e) => {
     if (e.target.id === "tplLightbox") closeTplPreview();
   });
+  // how-to guide lightbox (2026-12-21)
+  $("#btnGuide").addEventListener("click", openGuideVideo);
+  $("#guideLbClose").addEventListener("click", closeGuideVideo);
+  $("#guideLightbox").addEventListener("click", (e) => {
+    if (e.target.id === "guideLightbox") closeGuideVideo();
+  });
   // uploaded-photo preview lightbox (2026-11-03 / 2026-11-12 zoom)
   $("#photoLbClose").addEventListener("click", closePhotoPreview);
   $("#photoLightbox").addEventListener("click", (e) => {
@@ -2187,6 +2206,7 @@ function bind() {
     if (e.key !== "Escape") return;
     if (!$("#photoLightbox").hidden) closePhotoPreview();
     if (!$("#tplLightbox").hidden) closeTplPreview();
+    if (!$("#guideLightbox").hidden) closeGuideVideo();
   });
 
   // step navigation

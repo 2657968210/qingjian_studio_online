@@ -32,6 +32,8 @@
     "[data-act='preview']", // 模板 ▶ 按钮
     "#tplLightbox",         // 样片灯箱
     "#photoLightbox",       // 上传图灯箱
+    "#guideLightbox",       // 2026-12-21 how-to 教学视频灯箱（未登录可看）
+    "#btnGuide",            // 2026-12-21 how-to 入口按钮（未登录可看）
     "#authGate"             // 右上角登录组件自身
   ];
   // 编辑操作：未登录点击这些即拦截并提示登录。

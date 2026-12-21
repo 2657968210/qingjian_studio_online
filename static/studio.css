@@ -88,6 +88,22 @@ body {
 }
 .setup-btn:hover { color: var(--accent-deep); border-color: var(--accent); background: var(--accent-tint); }
 
+/* ---------------- 2026-12-21 how-to guide 入口 ---------------- */
+.guide-btn {
+  margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 8px;
+  height: 38px; padding: 0 15px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2);
+  font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: .15s;
+}
+.guide-btn:hover { color: var(--accent-deep); border-color: var(--accent); background: var(--accent-tint); }
+/* 让教程按钮与右侧登录组件成组靠右：覆盖 authGate 的 inline margin-left:auto */
+.top > #authGate { margin-left: 0 !important; }
+#guideLightbox .guide-lb { max-width: min(94vw, 1120px); }
+#guideLightbox video {
+  width: 100%; height: auto; max-height: 82vh; display: block; margin: 0 auto;
+  border-radius: var(--radius-sm); background: #000; box-shadow: var(--shadow-2);
+}
+
 /* ---------------- shell: sidebar rail + main content ---------------- */
 .shell {
   display: flex; align-items: flex-start; gap: 34px;
