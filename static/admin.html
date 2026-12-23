@@ -287,7 +287,7 @@ tbody tr:hover{background:#fcfaf6}
       <div class="page-head"><div><h1>客户列表</h1><div class="desc">账户、额度与生成概览 · 支持邮箱 / ID 搜索</div></div><div class="sp"></div><button class="btn" id="grantAllBtn">全部账号加积分</button><button class="btn" data-refresh>刷新</button></div>
       <div class="panel"><div class="ph"><div class="filters"><input type="text" id="accFilter" placeholder="搜索邮箱或客户 ID，回车"><select id="accBizFilter" style="max-width:180px"><option value="">全部客户类型</option></select><button class="btn solid" id="accSearch">搜索</button></div><div class="sp"></div><span class="muted" id="accCount"></span></div>
         <div class="pb" id="grantBar" style="display:none;background:var(--accent-soft);border-radius:8px;margin:14px 18px 0;padding:10px 14px;color:var(--accent)"><span id="grantSel">已选 0 个客户</span><button class="btn-mini" id="grantBatchBtn" style="margin-left:12px">批量赠送</button><button class="btn-mini" id="grantClearBtn" style="margin-left:6px">取消选择</button></div>
-        <div class="pb tight"><table><thead><tr><th><input type="checkbox" class="chk" id="accAll"></th><th>客户</th><th>客户类型</th><th>国家</th><th>套餐</th><th>总额度</th><th>已用</th><th>可用</th><th>充值</th><th>生成数</th><th>最近活动</th><th>操作</th></tr></thead><tbody id="accRows"><tr><td colspan="12" class="empty">加载中…</td></tr></tbody></table></div>
+        <div class="pb tight"><table><thead><tr><th><input type="checkbox" class="chk" id="accAll"></th><th>客户</th><th>客户类型</th><th>国家</th><th>套餐</th><th>总额度</th><th>已用</th><th>可用</th><th>充值</th><th>生成数</th><th>首次登录</th><th>最近登录</th><th>最近活动</th><th>操作</th></tr></thead><tbody id="accRows"><tr><td colspan="14" class="empty">加载中…</td></tr></tbody></table></div>
       </div>
     </section>
 
@@ -843,7 +843,7 @@ tbody tr:hover{background:#fcfaf6}
       });
       $("accCount").textContent=show.length+" / "+list.length+" 个账户";
       grantRows=show.slice();
-      if(!show.length){ $("accRows").innerHTML='<tr><td colspan="12" class="empty">无匹配账户</td></tr>'; syncGrantBar(); return; }
+      if(!show.length){ $("accRows").innerHTML='<tr><td colspan="14" class="empty">无匹配账户</td></tr>'; syncGrantBar(); return; }
       $("accRows").innerHTML=show.map(function(x){
         var pct=x.cap?Math.min(100,Math.round((x.used+x.held)/x.cap*100)):0, low=pct>=80;
         var checked=selected.has(x.customer_id)?" checked":"";
@@ -858,6 +858,8 @@ tbody tr:hover{background:#fcfaf6}
           '<td class="mono">'+esc(x.cap)+'</td><td class="mono">'+esc(x.used)+'</td>'+
           '<td><div class="bar"><i class="'+(low?'low':'')+'" style="width:'+pct+'%"></i></div><span class="mono">'+esc(x.available)+'</span></td>'+
           '<td class="mono">'+esc(x.topup)+'</td><td class="mono">'+esc(x.generations)+'</td>'+
+          '<td class="mono">'+(x.first_login_ts?fmtTs(x.first_login_ts,x.first_seen):"—")+'</td>'+
+          '<td class="mono">'+(x.last_login_ts?fmtTs(x.last_login_ts,x.first_seen):"—")+'</td>'+
           '<td class="mono">'+fmtTs(x.last_active_ts,x.last_active)+'</td>'+
           '<td><button class="btn-mini" data-grant-one="'+esc(x.customer_id)+'" data-email="'+esc(x.email||x.customer_id)+'" type="button">赠送</button> '+
             '<button class="btn-mini" data-c360="'+esc(x.customer_id)+'" type="button">档案</button></td></tr>';
@@ -955,7 +957,9 @@ tbody tr:hover{background:#fcfaf6}
         var top=Object.keys(tpls).sort(function(a,b){return tpls[b]-tpls[a];})[0]||"—";
         var html='<div class="c360-head"><div class="c360-av">'+esc((acc.email||cid).slice(0,1).toUpperCase())+'</div>'+
           '<div class="info"><h3>'+esc(acc.email||cid)+'</h3><p class="mono">'+esc(cid)+' · '+
-          esc(acc.plan||"—")+" · 最近活动 "+fmtTs(acc.last_active_ts,acc.last_active)+'</p></div></div>';
+          esc(acc.plan||"—")+" · 最近活动 "+fmtTs(acc.last_active_ts,acc.last_active)+'</p>'+
+          '<p class="muted" style="margin-top:4px">首次登录 '+(acc.first_login_ts?fmtTs(acc.first_login_ts,acc.first_seen):"—")+
+          ' · 最近登录 '+(acc.last_login_ts?fmtTs(acc.last_login_ts,acc.first_seen):"—")+'</p></div></div>';
         var pf=getProfile(acc.email?acc:{customer_id:cid});
         if(pf){
           html+='<div class="panel" style="margin-bottom:14px"><div class="ph"><h3>客户属性档案</h3>'+

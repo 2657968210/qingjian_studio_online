@@ -217,14 +217,20 @@ def _ts_of(s):
 
 
 def remember_email(cid, email, name=None, plan=None):
-    """登录成功时登记远程客户身份（幂等，原子写）。"""
+    """登录成功时登记远程客户身份（幂等，原子写）。
+    首次登录时间 first_ts 只写一次；最近登录时间 last_ts / ts 每次登录刷新。
+    兼容老数据：老记录只有 ts（实为最近登录），首次登录时间回退到该 ts。"""
     try:
         try:
             m = json.load(open(_EMAIL_MAP_PATH, encoding="utf-8"))
         except Exception:
             m = {}
-        rec = {"email": email, "name": name, "plan": plan, "ts": int(time.time())}
-        if m.get(cid) != rec:
+        now = int(time.time())
+        old = m.get(cid) or {}
+        rec = {"email": email, "name": name, "plan": plan, "ts": now,
+               "first_ts": old.get("first_ts") or old.get("ts") or now,
+               "last_ts": now}
+        if old != rec:
             m[cid] = rec
             tmp = _EMAIL_MAP_PATH + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
@@ -2743,6 +2749,8 @@ class Handler(SimpleHTTPRequestHandler):
                             "last_active": glast or "",
                             "last_active_ts": _ts_of(glast),
                             "first_seen": a.get("ts") or "",
+                            "first_login_ts": a.get("first_ts") or a.get("ts") or "",
+                            "last_login_ts": a.get("last_ts") or a.get("ts") or "",
                         })
                     items.sort(key=lambda x: (x["last_active"] or ""), reverse=True)
                     return self.send_json({"ok": True, "accounts": items})
