@@ -2707,13 +2707,20 @@ class Handler(SimpleHTTPRequestHandler):
                     except Exception:
                         pass
             if p == "/api/ops/ledger-probe":
-                # 只读账本查询（免鉴权、公网可直连，运营排查专用）：
-                # 按 email/cid/q 查充值明细与账户额度；不带参数返回账本概览与最近充值。
-                # 严格只读，不触碰 config.json / 密钥；排查完成后可从 PREVIEW_READONLY 移除以关闭。
+                # 只读账本查询（免鉴权、公网可直连，运营排查专用，已收窄）：
+                # 必须提供精确 email= 或 cid= 才返回该客户充值明细；无参数或模糊查询
+                # 一律只返回最小提示，不泄露账本概览/全量流水/路径。严格只读，不碰密钥。
                 import sqlite3 as _sq3
                 _db = os.path.join(BASE, "_ledger", "quota.sqlite3")
                 _emap_path = os.path.join(BASE, "_ledger", "email_map.json")
                 try:
+                    _email = ((q.get("email") or [""])[0] or "").strip().lower()
+                    _cid = ((q.get("cid") or [""])[0] or "").strip()
+                    if not _email and not _cid:
+                        return self.send_json({
+                            "ok": True, "api_ver": "ledger-probe-20261224",
+                            "hint": "require exact email= or cid=",
+                        })
                     try:
                         emap = json.load(open(_emap_path, encoding="utf-8"))
                     except Exception:
@@ -2721,26 +2728,17 @@ class Handler(SimpleHTTPRequestHandler):
                     _c = _sq3.connect(_db, timeout=10)
                     _c.row_factory = _sq3.Row
                     try:
-                        _tot = _c.execute("SELECT COUNT(*) FROM topups").fetchone()[0]
-                        _gen = _c.execute("SELECT COUNT(*) FROM generations").fetchone()[0]
-                        _recent = [dict(r) for r in _c.execute(
-                            "SELECT order_no,customer_id,points,plan,created_at,note "
-                            "FROM topups ORDER BY rowid DESC LIMIT 30")]
-                        _email = ((q.get("email") or [""])[0] or "").strip().lower()
-                        _cid = ((q.get("cid") or [""])[0] or "").strip()
-                        _kw = ((q.get("q") or [""])[0] or "").strip().lower()
                         _cids = set()
                         if _cid:
                             _cids.add(_cid)
-                        for _k, _a in emap.items():
-                            _em = str((_a or {}).get("email") or "").lower()
-                            if (_email and _email in _em) or (_kw and (_kw in _em or _kw in str(_k))):
-                                _cids.add(str(_k))
                         if _email:
+                            for _k, _a in emap.items():
+                                if str((_a or {}).get("email") or "").lower() == _email:
+                                    _cids.add(str(_k))
                             for _r in _c.execute("SELECT DISTINCT customer_id FROM topups"):
                                 _cid2 = str(_r["customer_id"])
                                 _em2 = str(email_of(_cid2, (emap.get(_cid2) or {}).get("email")) or "").lower()
-                                if _email in _em2:
+                                if _em2 == _email:
                                     _cids.add(_cid2)
                         _matched = []
                         for _cid3 in sorted(_cids):
@@ -2764,10 +2762,7 @@ class Handler(SimpleHTTPRequestHandler):
                             })
                         return self.send_json({
                             "ok": True, "api_ver": "ledger-probe-20261224",
-                            "cwd": os.getcwd(), "db": _db,
-                            "topups_total": _tot, "generations_total": _gen,
-                            "email_map_count": len(emap),
-                            "recent_topups": _recent, "matched": _matched,
+                            "matched": _matched,
                         })
                     finally:
                         try:
