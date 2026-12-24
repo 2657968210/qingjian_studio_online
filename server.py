@@ -227,7 +227,11 @@ def remember_email(cid, email, name=None, plan=None):
             m = {}
         now = int(time.time())
         old = m.get(cid) or {}
-        rec = {"email": email, "name": name, "plan": plan, "ts": now,
+        # 签名链接入口 /api/enter 只有 cid/plan，无 email/name；为空时保留旧值，
+        # 避免把已登记的客户邮箱覆盖成 None（否则客户列表邮箱退化成 link:cid）。
+        rec = {"email": email or old.get("email"),
+               "name": name or old.get("name"),
+               "plan": plan or old.get("plan"), "ts": now,
                "first_ts": old.get("first_ts") or old.get("ts") or now,
                "last_ts": now}
         if old != rec:
@@ -2295,6 +2299,8 @@ class Handler(SimpleHTTPRequestHandler):
             plan = known.get("plan", "trial")
             if plan not in plans:
                 plan = "trial"
+        # 签名链接（JP 跳转免密）登录同样登记登录时间，仅登录不生成视频也能记录
+        remember_email(cid, None, None, plan)
         tok = sign_account_token({"cid": cid, "plan": plan,
                                   "exp": int(time.time()) + 86400 * 30,
                                   "auth": "link"})
