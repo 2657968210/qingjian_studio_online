@@ -241,7 +241,7 @@ tbody tr:hover{background:#fcfaf6}
     <section data-view="dashboard" class="active">
       <div class="page-head"><div><h1>运营仪表盘</h1><div class="desc">图生视频客户增长、成片活跃度与积分消耗总览</div></div><div class="sp"></div><span class="tag">接口实时</span><button class="btn" data-refresh>刷新</button></div>
       <div class="cards" id="dashCards"></div>
-      <div class="panel"><div class="ph"><h3 id="dashRangeLabel">近 14 天趋势</h3><div class="sp"></div><div class="filters"><select id="dashRange"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select></div></div><div class="pb"><div class="chart-wrap" id="dashChart"></div><div class="legend"><span><i style="background:#3f5e78"></i>使用客户数（柱）</span><span><i style="background:#8c6d33"></i>生成视频数（折线）</span><span class="muted">按日统计，柱形 + 折线（共用纵轴）</span></div></div></div>
+      <div class="panel"><div class="ph"><h3 id="dashRangeLabel">近 14 天趋势</h3><div class="sp"></div><div class="filters"><select id="dashRange"><option value="14">近 14 天</option><option value="30">近 30 天</option><option value="7">近 7 天</option></select></div></div><div class="pb"><div class="chart-wrap" id="dashChart"></div><div class="legend"><span><i style="background:#3f5e78"></i>使用客户数</span><span><i style="background:#8c6d33"></i>生成视频数</span><span class="muted">按日统计，分组柱状图（共用纵轴）</span></div></div></div>
       <div class="grid2">
         <div class="panel"><div class="ph"><h3>模板使用 Top 6</h3></div><div class="pb" id="dashTopTpl"></div></div>
         <div class="panel"><div class="ph"><h3>实时动态</h3></div><div class="pb" id="dashFeed"></div></div>
@@ -267,7 +267,7 @@ tbody tr:hover{background:#fcfaf6}
     <section data-view="growth">
       <div class="page-head"><div><h1>客户增长分析</h1><div class="desc">新增客户按首次生成视频统计 · 活跃客户按当日有生成统计</div></div><div class="sp"></div><span class="tag">接口实时</span></div>
       <div class="cards" id="growthCards"></div>
-      <div class="panel"><div class="ph"><h3>新增 vs 活跃客户（每日）</h3></div><div class="pb"><div class="chart-wrap" id="growthChart"></div><div class="legend"><span><i style="background:#667553"></i>新增客户（折线·首次生成）</span><span><i style="background:#3f5e78"></i>活跃客户（柱·当日有生成）</span><span class="muted">共用纵轴，折线 + 柱形对比</span></div></div></div>
+      <div class="panel"><div class="ph"><h3>新增 vs 活跃客户（每日）</h3></div><div class="pb"><div class="chart-wrap" id="growthChart"></div><div class="legend"><span><i style="background:#667553"></i>新增客户（首次生成）</span><span><i style="background:#3f5e78"></i>活跃客户（当日有生成）</span><span class="muted">按日统计，分组柱状图（共用纵轴）</span></div></div></div>
       <div class="grid2">
         <div class="panel"><div class="ph"><h3>客户分群</h3></div><div class="pb" id="segChart"></div></div>
         <div class="panel"><div class="ph"><h3>留存概览</h3></div><div class="pb" id="retention"></div></div>
@@ -458,37 +458,37 @@ tbody tr:hover{background:#fcfaf6}
     var max=0;
     (bar.data||[]).concat(line.data||[]).forEach(function(v){ if(v>max)max=v; });
     max=Math.max(1,Math.ceil(max));
+    var step = max<=6 ? 1 : (max<=12 ? 2 : Math.ceil(max/5));
+    max = Math.ceil(max/step)*step;
+    var ticks = Math.max(1,Math.round(max/step));
     var n=labels.length, groupW=n?iw/n:iw;
-    var svg='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="柱线组合图">';
-    for(var g=0;g<=4;g++){
-      var y=pt+ih*g/4;
+    var svg='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="分组柱状图">';
+    for(var g=0;g<=ticks;g++){
+      var y=pt+ih*g/ticks;
       svg+='<line x1="'+pl+'" y1="'+y+'" x2="'+(W-pr)+'" y2="'+y+'" stroke="#e9e4d9" stroke-width="0.7"/>';
-      svg+='<text x="'+(pl-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="10.5" fill="#989c8e">'+Math.round(max*(4-g)/4)+'</text>';
+      svg+='<text x="'+(pl-8)+'" y="'+(y+4)+'" text-anchor="end" font-size="10.5" fill="#989c8e">'+((ticks-g)*step)+'</text>';
     }
     var labEvery=Math.max(1,Math.ceil(n/8));
     labels.forEach(function(l,i){ if(i%labEvery===0||i===n-1)
       svg+='<text x="'+(pl+groupW*(i+0.5))+'" y="'+(H-8)+'" text-anchor="middle" font-size="10" fill="#989c8e">'+esc(l)+'</text>';
     });
-    var bw=Math.min(28,groupW*0.56);
-    (bar.data||[]).forEach(function(v,i){
-      var cx=pl+groupW*(i+0.5), h=(v/max)*ih, bx=cx-bw/2;
-      if(h>0){
-        svg+='<rect x="'+bx+'" y="'+(pt+ih-h)+'" width="'+bw+'" height="'+h+'" rx="2" fill="'+bar.color+'"/>';
-        if(bw>=9) svg+='<text x="'+cx+'" y="'+(pt+ih-h-4)+'" text-anchor="middle" font-size="10" font-weight="600" fill="#2c3226">'+v+'</text>';
-      }
-    });
-    var pts=(line.data||[]).map(function(v,i){
-      return (pl+groupW*(i+0.5))+','+(pt+ih-(v/max)*ih);
-    }).join(' ');
-    if(pts) svg+='<polyline points="'+pts+'" fill="none" stroke="'+line.color+'" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>';
-    (line.data||[]).forEach(function(v,i){
-      var cx=pl+groupW*(i+0.5), cy=pt+ih-(v/max)*ih;
-      svg+='<circle cx="'+cx+'" cy="'+cy+'" r="3" fill="#fff" stroke="'+line.color+'" stroke-width="2"/>';
+    var gap=Math.min(4,groupW*0.08), bw=Math.min(22,Math.max(4,groupW*0.36));
+    var series=[bar,line];
+    series.forEach(function(s,t){
+      (s.data||[]).forEach(function(v,i){
+        var cx=pl+groupW*(i+0.5), h=(v/max)*ih;
+        var bx=cx-bw-gap/2+t*(bw+gap);
+        if(h>0){
+          svg+='<rect x="'+bx+'" y="'+(pt+ih-h)+'" width="'+bw+'" height="'+h+'" rx="2" fill="'+s.color+'"/>';
+          if(bw>=9) svg+='<text x="'+(bx+bw/2)+'" y="'+(pt+ih-h-4)+'" text-anchor="middle" font-size="10" font-weight="600" fill="#2c3226">'+v+'</text>';
+        }
+      });
     });
     svg+='</svg>';
     return svg;
   }
-  function groupedBarChart(series,labels,opts){
+  
+function groupedBarChart(series,labels,opts){
     opts=opts||{};
     var W=opts.w||900,H=opts.h||260,pl=42,pr=14,pt=18,pb=32;
     var iw=W-pl-pr,ih=H-pt-pb;
