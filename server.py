@@ -78,7 +78,10 @@ ACCOUNT_SECRET = os.environ.get("ACCOUNT_SECRET") or str(_ACCOUNT_CFG.get("secre
 # 明文 id 开发模式：仅本地联调允许（IT 当前链接只有明文 id）；公网必须 false。
 ALLOW_PLAIN_ID = bool(_ACCOUNT_CFG.get("allow_plain_id"))
 # 点数口径（初期统一）：每客户 200 点，每段视频 20 点 = 10 段
-INITIAL_POINTS = int(_ACCOUNT_CFG.get("initial_points") or 100)
+# 2026-12-24 口径：客户登录后默认 600 积分（统一目标，不再分档位）。
+# 不依赖 config.json 的 initial_points（线上不进 git、IT 不敲命令，仅靠 GitHub 更新生效）；
+# 用 max 保留将来在 config 里上调的空间。已充值客户仍按充值累计，不受影响。
+INITIAL_POINTS = max(600, int(_ACCOUNT_CFG.get("initial_points") or 0))
 POINTS_PER_VIDEO = int(_ACCOUNT_CFG.get("points_per_video") or 20)
 
 # ---- 运营记录页（/static/ops.html）独立账号 ----
