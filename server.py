@@ -2703,6 +2703,74 @@ class Handler(SimpleHTTPRequestHandler):
                         _c.close()
                     except Exception:
                         pass
+            if p == "/api/admin/ledger":
+                # 只读账本查询（仅 admin）：按 email/cid/q 查充值明细与账户额度，
+                # 用于远程定位客户积分（如 200/600 记在哪个 customer_id）。
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                import sqlite3 as _sq3
+                _db = os.path.join(BASE, "_ledger", "quota.sqlite3")
+                _emap_path = os.path.join(BASE, "_ledger", "email_map.json")
+                try:
+                    try:
+                        emap = json.load(open(_emap_path, encoding="utf-8"))
+                    except Exception:
+                        emap = {}
+                    _c = _sq3.connect(_db, timeout=10)
+                    _c.row_factory = _sq3.Row
+                    try:
+                        _tot = _c.execute("SELECT COUNT(*) FROM topups").fetchone()[0]
+                        _recent = [dict(r) for r in _c.execute(
+                            "SELECT order_no,customer_id,points,plan,created_at,note "
+                            "FROM topups ORDER BY rowid DESC LIMIT 30")]
+                        _email = ((q.get("email") or [""])[0] or "").strip().lower()
+                        _cid = ((q.get("cid") or [""])[0] or "").strip()
+                        _kw = ((q.get("q") or [""])[0] or "").strip().lower()
+                        _cids = set()
+                        if _cid:
+                            _cids.add(_cid)
+                        for _k, _a in emap.items():
+                            _em = str((_a or {}).get("email") or "").lower()
+                            if (_email and _email in _em) or (_kw and (_kw in _em or _kw in str(_k))):
+                                _cids.add(str(_k))
+                        if _email:
+                            for _r in _c.execute("SELECT DISTINCT customer_id FROM topups"):
+                                _cid2 = str(_r["customer_id"])
+                                _em2 = str(email_of(_cid2, (emap.get(_cid2) or {}).get("email")) or "").lower()
+                                if _email in _em2:
+                                    _cids.add(_cid2)
+                        _matched = []
+                        for _cid3 in sorted(_cids):
+                            _a = emap.get(_cid3) or {}
+                            _fa = _fixtures.BY_ID.get(_cid3) or {}
+                            _tu = _c.execute("SELECT COALESCE(SUM(points),0) FROM topups WHERE customer_id=?", (_cid3,)).fetchone()[0]
+                            _used = _c.execute("SELECT COALESCE(SUM(units),0) FROM ledger WHERE customer_id=?", (_cid3,)).fetchone()[0]
+                            _held = _c.execute("SELECT COALESCE(SUM(units),0) FROM holds WHERE customer_id=? AND status='held'", (_cid3,)).fetchone()[0]
+                            _cap = int(_tu or 0) if int(_tu or 0) > 0 else INITIAL_POINTS
+                            _rows = [dict(r) for r in _c.execute(
+                                "SELECT order_no,customer_id,points,plan,created_at,note FROM topups WHERE customer_id=? ORDER BY created_at", (_cid3,))]
+                            _matched.append({
+                                "customer_id": _cid3,
+                                "email": email_of(_cid3, _a.get("email")),
+                                "name": _a.get("name") or _fa.get("name") or "",
+                                "topup": _tu or 0, "cap": _cap, "used": _used or 0, "held": _held or 0,
+                                "available": max(0, _cap - (_used or 0) - (_held or 0)),
+                                "first_login_ts": _a.get("first_ts") or _a.get("ts") or "",
+                                "last_login_ts": _a.get("last_ts") or _a.get("ts") or "",
+                                "topup_rows": _rows,
+                            })
+                        return self.send_json({
+                            "ok": True, "cwd": os.getcwd(), "db": _db,
+                            "topups_total": _tot, "email_map_count": len(emap),
+                            "recent_topups": _recent, "matched": _matched,
+                        })
+                    finally:
+                        try:
+                            _c.close()
+                        except Exception:
+                            pass
+                except BaseException as _e:
+                    return self.send_json({"error": repr(_e)}, 500)
             if p == "/api/admin/accounts":
                 if not self._admin:
                     return self.send_json({"error": "forbidden"}, 403)
