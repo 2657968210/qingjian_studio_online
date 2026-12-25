@@ -105,6 +105,12 @@ def _ops_password_ok(pwd):
 # 只存邮箱与姓名等展示信息，绝不存密码。
 _EMAIL_MAP_PATH = os.path.join(BASE, "_ledger", "email_map.json")
 
+# ---- 应用防火墙（2026-12-25）：默认开启，拦截 Strix 类扫描流量与测试账号。
+# 规则在代码层生效（线上仅靠 GitHub 更新，IT 不敲命令）；
+# 开关/手动黑名单/拦截日志落在 _ledger/firewall.json。
+from core import firewall as _fw
+_FW = _fw.init(BASE)
+
 
 def email_of(cid, fallback=None):
     try:
@@ -230,6 +236,9 @@ def remember_email(cid, email, name=None, plan=None):
             m = {}
         now = int(time.time())
         old = m.get(cid) or {}
+        # 防火墙：命中黑名单的测试邮箱绝不写入/刷新映射（含 /api/enter 沿用旧邮箱）
+        if _fw.email_blocked(email or old.get("email")):
+            return
         # 签名链接入口 /api/enter 只有 cid/plan，无 email/name；为空时保留旧值，
         # 避免把已登记的客户邮箱覆盖成 None（否则客户列表邮箱退化成 link:cid）。
         rec = {"email": email or old.get("email"),
@@ -1813,6 +1822,13 @@ class Handler(SimpleHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         p = unquote(u.path)
+        # 防火墙一票否决：扫描器 UA / 漏洞探测路径 / 登录端点 IP 频率 / 封禁 IP
+        ok, block = _fw.check_request(self.headers, self.client_address, p,
+                                      getattr(self, "command", "GET"))
+        if not ok:
+            return self.send_json({"error": "blocked",
+                                   "rule": (block or {}).get("rule"),
+                                   "reason": (block or {}).get("reason")}, 403)
         # 公开资源恒放行（无论是否登录），避免把静态文件也拦截成登录页
         PUBLIC = {"/", "/index.html", "/login.html", "/account.html", "/favicon.ico", "/robots.txt",
                   "/api/enter", "/api/quota/topup"}
@@ -2647,6 +2663,10 @@ class Handler(SimpleHTTPRequestHandler):
                         _st["err"] = repr(_se)
                     _diag["selftest"] = _st
                 return self.send_json(_diag)
+            if p == "/api/admin/firewall":
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                return self.send_json(_fw.view())
             if p == "/api/admin/overview":
                 if not self._admin:
                     return self.send_json({"error": "forbidden"}, 403)
@@ -2660,9 +2680,11 @@ class Handler(SimpleHTTPRequestHandler):
                     _one = lambda q, d=0: _c.execute(q).fetchone()[0] or d
                     accounts = set()
                     try:
-                        accounts |= set(json.load(open(
+                        _emap = json.load(open(
                             os.path.join(BASE, "_ledger", "email_map.json"),
-                            encoding="utf-8")).keys())
+                            encoding="utf-8"))
+                        accounts |= {k for k in _emap.keys()
+                                     if not _fw.is_blocked_cid(k, _emap)}
                     except Exception:
                         pass
                     for _t in ("holds", "ledger", "generations", "topups"):
@@ -2742,6 +2764,8 @@ class Handler(SimpleHTTPRequestHandler):
                                     _cids.add(_cid2)
                         _matched = []
                         for _cid3 in sorted(_cids):
+                            if _fw.is_blocked_cid(_cid3, emap):
+                                continue
                             _a = emap.get(_cid3) or {}
                             _fa = _fixtures.BY_ID.get(_cid3) or {}
                             _tu = _c.execute("SELECT COALESCE(SUM(points),0) FROM topups WHERE customer_id=?", (_cid3,)).fetchone()[0]
@@ -2809,6 +2833,8 @@ class Handler(SimpleHTTPRequestHandler):
                                     _cids.add(_cid2)
                         _matched = []
                         for _cid3 in sorted(_cids):
+                            if _fw.is_blocked_cid(_cid3, emap):
+                                continue
                             _a = emap.get(_cid3) or {}
                             _fa = _fixtures.BY_ID.get(_cid3) or {}
                             _tu = _c.execute("SELECT COALESCE(SUM(points),0) FROM topups WHERE customer_id=?", (_cid3,)).fetchone()[0]
@@ -2859,6 +2885,9 @@ class Handler(SimpleHTTPRequestHandler):
                             cids.add(_r["customer_id"])
                     items = []
                     for cid in sorted(cids):
+                        # 防火墙兜底：命中黑名单的测试账号不出现在客户列表
+                        if _fw.is_blocked_cid(cid, emap):
+                            continue
                         a = emap.get(cid) or {}
                         _fa = _fixtures.BY_ID.get(cid) or {}
                         used = _c.execute(
@@ -3241,6 +3270,39 @@ class Handler(SimpleHTTPRequestHandler):
                 if not ident:
                     return self.send_json({"error": "invalid_credentials"}, 401)
                 return self.send_json({"ok": True, "identity": ident})
+            if p == "/api/admin/firewall":
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                body = self.read_body_json()
+                action = str(body.get("action") or "").strip()
+                if action in ("enable", "disable"):
+                    return self.send_json({"ok": True,
+                                           "enabled": _fw.set_enabled(action == "enable")})
+                if action in ("add_blacklist", "remove_blacklist"):
+                    kind = "email" if str(body.get("kind") or "") == "email" else "domain"
+                    fn = _fw.add_blacklist if action == "add_blacklist" else _fw.remove_blacklist
+                    ok = fn(kind, body.get("value"))
+                    return self.send_json({"ok": ok, "view": _fw.view()})
+                return self.send_json({"error": "unknown_action"}, 400)
+            if p == "/api/admin/firewall/cleanup":
+                # 清理命中黑名单的测试账号（email_map + 账本四表）；仅 admin，
+                # 默认只允许清理黑名单邮箱，防止误删真实客户。
+                if not self._admin:
+                    return self.send_json({"error": "forbidden"}, 403)
+                body = self.read_body_json()
+                emails = body.get("emails") or ([body["email"]] if body.get("email") else [])
+                cids = body.get("cids") or ([body["cid"]] if body.get("cid") else [])
+                if body.get("scan_blocked"):
+                    try:
+                        _emap = json.load(open(_EMAIL_MAP_PATH, encoding="utf-8"))
+                    except Exception:
+                        _emap = {}
+                    emails = sorted({str((v or {}).get("email") or "").strip().lower()
+                                     for v in _emap.values() if (v or {}).get("email")})
+                only_blocked = not bool(body.get("force"))
+                res = _fw.cleanup_accounts(emails=emails, cids=cids, base_dir=BASE,
+                                           only_blocked=only_blocked)
+                return self.send_json({"ok": True, **res})
             if p == "/api/login/direct":
                 # ---- 浏览器直连登录（2026-11-26）----
                 # 背景：公网沙箱机房 IP 被 Cloudflare 强制人机验证，服务器代验登录
@@ -3264,6 +3326,9 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"error": "invalid direct login payload"}, 400)
                 gid = str(cust.get("group_id") or "")
                 email = str(cust.get("email") or body.get("email") or "").strip().lower()
+                ok, _rule = _fw.check_email(self.headers, self.client_address, p, email)
+                if not ok:
+                    return self.send_json({"error": "blocked"}, 403)
                 gmap = aa_d.get("group_plan_map") or {}
                 plan = gmap.get(gid, str(aa_d.get("default_plan") or "standard"))
                 first = str(cust.get("firstname") or "").strip()
@@ -3308,6 +3373,9 @@ class Handler(SimpleHTTPRequestHandler):
                         return
                     return self.send_json({"error": "后台密码错误"}, 401)
                 email = (body.get("email") or "").strip().lower()
+                ok, _rule = _fw.check_email(self.headers, self.client_address, p, email)
+                if not ok:
+                    return self.send_json({"error": "blocked"}, 403)
                 pwd = body.get("password") or ""
                 try:
                     ident = PROVIDER.authenticate(email, pwd)

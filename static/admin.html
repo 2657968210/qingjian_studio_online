@@ -219,6 +219,7 @@ tbody tr:hover{background:#fcfaf6}
       <a data-view="points"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2.5v15M6 6h6a2 2 0 010 4H8a2 2 0 000 4h6"/></svg>积分流水</a>
       <a data-view="records"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="4" width="15" height="12" rx="2"/><path d="M8 8l4 2-4 2z"/></svg>生成记录</a>
       <div class="grp">系统</div>
+      <a data-view="firewall"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 2.5l6 2.5v5c0 3.5-2.4 6.3-6 7.5-3.6-1.2-6-4-6-7.5V5z"/><path d="M7.5 10l1.8 1.8L13 8.2"/></svg>安全防火墙<span class="tag" id="fwNavTag">已开启</span></a>
       <a data-view="campaigns-config"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 5h14M3 10h14M3 15h14"/><circle cx="7" cy="5" r="2" fill="#fff"/><circle cx="13" cy="10" r="2" fill="#fff"/></svg>活动与邀请码<span class="tag">无数据</span></a>
       <a data-view="admins"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="7" r="3"/><path d="M4 17c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/></svg>管理员与权限<span class="tag">无数据</span></a>
       <a data-view="logs"><svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2.5h10v15H5z"/><path d="M8 6h4M8 9.5h4M8 13h4"/></svg>操作日志<span class="tag">无数据</span></a>
@@ -335,6 +336,35 @@ tbody tr:hover{background:#fcfaf6}
     <section data-view="logs">
       <div class="page-head"><div><h1>操作日志</h1><div class="desc">管理动作留痕 · 赠送、配置、登录</div></div><div class="sp"></div><span class="tag">暂无数据</span></div>
       <div class="panel"><div class="ph"><div class="filters"><select id="logType"><option value="all">全部类型</option><option value="grant">积分赠送</option><option value="config">配置变更</option><option value="login">登录</option></select></div><div class="sp"></div><span class="muted" id="logCount"></span></div><div class="pb tight"><table><thead><tr><th>时间</th><th>操作者</th><th>类型</th><th>对象</th><th>详情</th></tr></thead><tbody id="logRows"></tbody></table></div></div>
+    </section>
+
+    <!-- ============ 安全防火墙 ============ -->
+    <section data-view="firewall">
+      <div class="page-head"><div><h1>安全防火墙</h1><div class="desc">拦截渗透扫描器、测试邮箱域名与异常登录；规则默认开启，随 GitHub 更新生效</div></div><div class="sp"></div><span class="tag" id="fwStateTag">已开启</span><button class="btn" id="fwToggleBtn">关闭防火墙</button><button class="btn" data-refresh>刷新</button></div>
+      <div class="cards" id="fwCards"></div>
+      <div class="grid2">
+        <div class="panel"><div class="ph"><h3>拦截规则</h3><div class="sp"></div><span class="muted">代码层默认生效</span></div><div class="pb" id="fwRules"></div></div>
+        <div class="panel"><div class="ph"><h3>手动黑名单 &amp; 测试账号清理</h3></div><div class="pb">
+          <div class="field"><label>添加黑名单邮箱或域名</label>
+            <div style="display:flex;gap:8px">
+              <select id="fwBlKind" style="width:110px"><option value="domain">域名</option><option value="email">邮箱</option></select>
+              <input id="fwBlVal" placeholder="如 example.com 或 test@x.com" style="flex:1">
+              <button class="btn solid" id="fwBlAdd">添加</button>
+            </div>
+          </div>
+          <div class="muted" id="fwBlList" style="margin:10px 0 4px"></div>
+          <div style="border-top:1px solid var(--line);padding-top:14px;margin-top:14px">
+            <label style="display:block;color:var(--ink-2);font-size:12px;font-weight:600;margin-bottom:8px">清理存量测试账号（仅命中黑名单的邮箱，不动真实客户）</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input id="fwCleanEmail" placeholder="如 strix.1798120720.1290@example.com" style="flex:1;min-width:240px">
+              <button class="btn" id="fwCleanBtn">清理指定</button>
+              <button class="btn" id="fwCleanAllBtn">一键清理全部命中黑名单</button>
+            </div>
+            <div class="muted" id="fwCleanMsg" style="margin-top:10px"></div>
+          </div>
+        </div></div>
+      </div>
+      <div class="panel"><div class="ph"><h3>最近拦截日志</h3><div class="sp"></div><span class="muted" id="fwLogCount"></span></div><div class="pb tight"><table><thead><tr><th>时间</th><th>规则</th><th>原因</th><th>IP</th><th>路径 / 详情</th></tr></thead><tbody id="fwLogRows"></tbody></table></div></div>
     </section>
 
     <!-- ============ 系统健康（暂无数据） ============ -->
@@ -1050,13 +1080,79 @@ function groupedBarChart(series,labels,opts){
       })
       .catch(function(e){ $("c360Body").innerHTML='<div class="pb note" style="color:var(--warn)">加载失败：'+esc(e.message)+'</div>'; });
   }
+  function fwPost(body){
+    return fetch(HOST+withSC("/api/admin/firewall"),{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+      .then(function(res){ if(!res.ok) throw new Error(res.j.error||("HTTP "+res.status)); return res.j; });
+  }
+  function fwChipList(arr){
+    arr=arr||[];
+    return arr.length?arr.map(function(x){return '<span class="tag" style="margin:0 6px 6px 0">'+esc(x)+'</span>';}).join(""):'<span class="muted">（空）</span>';
+  }
+  function renderFirewall(j){
+    var on=!!j.enabled;
+    $("fwNavTag").textContent=on?"已开启":"已关闭";
+    $("fwStateTag").textContent=on?"已开启":"已关闭";
+    $("fwStateTag").style.background=on?"var(--ok-soft)":"var(--warn-soft)";
+    $("fwStateTag").style.color=on?"var(--ok)":"var(--warn)";
+    $("fwToggleBtn").textContent=on?"关闭防火墙":"开启防火墙";
+    var s=j.stats||{}, r=j.rules||{}, rate=r.rate||{};
+    $("fwCards").innerHTML=
+      card("防火墙状态",on?"防护中":"已关闭","默认开启 · 随代码更新生效",on?"green":"warn")+
+      card("累计拦截",num(s.blocked_total),"近 24 小时 "+num(s.blocked_today)+" 次","warn")+
+      card("活跃封禁 IP",num(s.active_bans),"超限自动封禁 "+num(rate.ban_sec||300)+" 秒","blue")+
+      card("黑名单域名",num((r.blocked_domains||[]).length),"含保留域名与手动添加","purple");
+    $("fwRules").innerHTML=
+      '<div style="margin-bottom:12px"><b>拦截域名</b><div style="margin-top:6px">'+fwChipList(r.blocked_domains)+'</div></div>'+
+      '<div style="margin-bottom:12px"><b>扫描邮箱前缀</b><div style="margin-top:6px">'+fwChipList(r.blocked_prefixes)+'</div></div>'+
+      '<div style="margin-bottom:12px"><b>扫描器 UA 特征</b><div style="margin-top:6px">'+fwChipList(r.blocked_ua)+'</div></div>'+
+      '<div style="margin-bottom:12px"><b>漏洞探测路径</b><div style="margin-top:6px">'+fwChipList(r.blocked_paths)+'</div></div>'+
+      '<div><b>登录频率限制</b><div class="muted" style="margin-top:4px">单 IP '+num(rate.login_max||20)+' 次 / '+num(rate.login_window_sec||60)+' 秒，超限封禁 '+num(rate.ban_sec||300)+' 秒；Cloudflare 真实访客 IP 优先，白名单 '+esc((r.ip_whitelist||[]).join(", "))+'</div></div>';
+    $("fwBlList").innerHTML="手动黑名单邮箱："+fwChipList(r.blocked_emails);
+    var logs=j.logs||[];
+    $("fwLogCount").textContent="共 "+logs.length+" 条";
+    $("fwLogRows").innerHTML=logs.length?logs.map(function(x){
+      return '<tr><td class="mono">'+esc(x.time||"")+'</td><td><span class="tag">'+esc(x.rule||"")+'</span></td>'+
+        '<td>'+esc(x.reason||"")+'</td><td class="mono">'+esc(x.ip||"-")+'</td>'+
+        '<td class="mono">'+esc((x.path||"")+(x.detail?" · "+x.detail:""))+'</td></tr>';
+    }).join(""):'<tr><td colspan="5" class="empty">暂无拦截记录</td></tr>';
+  }
+  function loadFirewall(){ return api("/api/admin/firewall").then(renderFirewall); }
+  $("fwToggleBtn").addEventListener("click",function(){
+    var on=$("fwStateTag").textContent==="已开启";
+    fwPost({action:on?"disable":"enable"}).then(loadFirewall).catch(function(e){ showErr("操作失败："+e.message); });
+  });
+  $("fwBlAdd").addEventListener("click",function(){
+    var v=$("fwBlVal").value.trim(); if(!v){ return; }
+    fwPost({action:"add_blacklist",kind:$("fwBlKind").value,value:v})
+      .then(function(){ $("fwBlVal").value=""; return loadFirewall(); })
+      .catch(function(e){ showErr("操作失败："+e.message); });
+  });
+  function fwClean(body){
+    $("fwCleanMsg").textContent="清理中…";
+    return fetch(HOST+withSC("/api/admin/firewall/cleanup"),{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
+      .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); })
+      .then(function(res){ if(!res.ok) throw new Error(res.j.error||("HTTP "+res.status)); return res.j; })
+      .then(function(j){
+        $("fwCleanMsg").textContent="已清理 "+(j.cids||[]).length+" 个测试账号（email_map "+j.emap_removed+
+          " 条；"+(j.skipped||[]).length+" 个非黑名单被跳过）";
+        return loadAccounts().then(loadFirewall);
+      }).catch(function(e){ $("fwCleanMsg").textContent="清理失败："+e.message; });
+  }
+  $("fwCleanBtn").addEventListener("click",function(){
+    var v=$("fwCleanEmail").value.trim(); if(!v){ $("fwCleanMsg").textContent="请输入要清理的邮箱"; return; }
+    fwClean({email:v});
+  });
+  $("fwCleanAllBtn").addEventListener("click",function(){ fwClean({scan_blocked:true}); });
   function drawDemo(viewName){
     var fn={"campaigns-config":renderCampaignConfig,admins:renderAdmins,logs:renderLogs,health:renderHealth}[viewName];
     if(fn) fn();
   }
   function load(){
     clearErr();
-    var real={overview:loadOverview,accounts:loadAccounts,points:loadPoints,records:loadRecords}[view];
+    var real={overview:loadOverview,accounts:loadAccounts,points:loadPoints,records:loadRecords,firewall:loadFirewall}[view];
     if(real){ real().catch(function(e){ showErr("加载失败："+e.message); }); return; }
     var live={dashboard:renderDashboard,growth:renderGrowth,templates:renderTemplates}[view];
     if(live){ live().catch(function(e){ showErr("加载失败："+e.message); }); return; }
